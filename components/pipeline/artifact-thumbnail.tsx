@@ -73,7 +73,7 @@ async function renderSnapshot(url: string): Promise<string> {
   const dataUrl = renderer.domElement.toDataURL("image/png");
 
   // Free GPU memory — the data URL is all the rail keeps. Material.dispose()
-  // does NOT release the textures it references, and a PBR refine GLB carries
+  // does NOT release the textures it references, and a PBR texture-stage GLB carries
   // 2K–4K maps, so dispose texture values explicitly or they pin GPU memory
   // on the shared renderer for the session.
   const disposeMaterial = (material: object): void => {
@@ -118,7 +118,7 @@ interface ArtifactThumbnailProps {
   url: string;
   /** Meshy's pre-rendered PNG; when present the mesh is never downloaded. */
   thumbnailUrl?: string | null;
-  /** Stage name for alt text + testids, e.g. "preview". */
+  /** Stage name for alt text + testids, e.g. "mesh". */
   label: string;
 }
 
@@ -182,7 +182,7 @@ export function ArtifactThumbnail({ url, thumbnailUrl, label }: ArtifactThumbnai
         // eslint-disable-next-line @next/next/no-img-element -- signed Meshy PNG; next/image optimizes nothing here
         <img
           src={image}
-          alt={`${label} stage mesh`}
+          alt={`${label} stage render`}
           draggable={false}
           onLoad={() => setImageState("loaded")}
           onError={() => setImageState("failed")}
@@ -197,7 +197,7 @@ export function ArtifactThumbnail({ url, thumbnailUrl, label }: ArtifactThumbnai
         // eslint-disable-next-line @next/next/no-img-element -- inline data URL; next/image optimizes nothing here
         <img
           src={shownSrc}
-          alt={`${label} stage mesh`}
+          alt={`${label} stage render`}
           draggable={false}
           className="size-full object-cover transition-[transform,opacity] delay-(--duration-stagger) duration-(--duration-normal) ease-(--ease-stage) starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none"
         />

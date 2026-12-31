@@ -4,9 +4,9 @@
  * US-06 failure panel — expands under a failed stage row. Honest, in-rail,
  * mono throughout (CLAUDE.md: all pipeline text is mono; no toasts, no
  * modals): Meshy's task_error verbatim, the auto-refund teaching moment, a
- * plain-words explainer for input-shaped failures (rig biped / preview
- * prompt), and a user-clicked retry that re-spends only this stage — credits
- * are real money, so retry is never automatic.
+ * plain-words explainer for input-shaped failures (prompt, moderation,
+ * unriggable mesh), and a user-clicked retry labelled with what it re-spends —
+ * credits are real money, so retry is never automatic.
  */
 
 import type { PipelineRun, StageState } from "../../lib/meshy/types";
@@ -22,8 +22,7 @@ export function StageFailure({ run, state }: { run: PipelineRun; state: StageSta
   const retry = usePipeline((store) => store.retry);
   const apiKey = usePipeline((store) => store.apiKey);
   const copy = failureCopy(run);
-  const haltReason = state.haltReason ?? null;
-  if (copy === null || (state.error === null && haltReason === null)) return null;
+  if (copy === null || (state.error === null && state.haltReason === null)) return null;
 
   return (
     // role="status": the panel mounts exactly when the failure lands off a
@@ -48,7 +47,7 @@ export function StageFailure({ run, state }: { run: PipelineRun; state: StageSta
           data-testid={`stage-halt-${state.stage}`}
           className="font-mono text-xs leading-relaxed text-warning"
         >
-          {haltReason}
+          {state.haltReason}
         </p>
       )}
 

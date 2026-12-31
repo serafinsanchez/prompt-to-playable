@@ -1,10 +1,10 @@
 /**
  * US-04 descriptor map. Two contracts:
  *
- * 1. SYNC — the panel must show what the client actually sends. The test
- *    drives the real createMeshyClient through a capturing transport and
- *    compares every captured (path, body) against stageRequest() for the
- *    same run. If client.ts changes shape, this fails before the panel lies.
+ * 1. SYNC — the panel must show what the client actually sends. The test runs
+ *    the real pipeline against the fixture transport and compares every
+ *    captured (path, body) with stageRequest() for the run it produced, so a
+ *    stage chained off the wrong task id fails here before the panel lies.
  * 2. REDACTION — no key value can reach panel output. stageRequest/stageCurl
  *    take only the run snapshot; this proves their output never carries a
  *    key even when one is in scope.
@@ -13,27 +13,30 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  createMeshyClient,
-  REMESH_PATH,
-  RIGGING_PATH,
   ANIMATIONS_PATH,
+  createMeshyClient,
+  RETEXTURE_PATH,
+  RIG_CHECK_PATH,
+  RIGGING_PATH,
+  TASKS_PATH,
   TEXT_TO_3D_PATH,
-  buildRefineTexturePrompt,
-  REFINE_TEXTURE_STEER,
 } from "../../lib/meshy/client";
-import { makeFixtureTransport } from "../../lib/meshy/__tests__/fixtures";
-import { createPipelineStore, KEY_STORAGE_KEY, type TickScheduler } from "../../components/pipeline/store";
-import type { StorageAdapter } from "../../lib/meshy/storage";
-import type { MeshyTransport } from "../../lib/meshy/transport";
 import {
-  ANIMATION_CLIPS,
-  PIPELINE_STAGES,
-  REMESH_TARGET_POLYCOUNT,
-  STAGE_CREDITS,
-  type PipelineRun,
-  type StageId,
-} from "../../lib/meshy/types";
-import { createEmptyRun } from "../../lib/meshy/pipeline";
+  animationSucceeded,
+  checkSucceeded,
+  created,
+  makeFixtureTransport,
+  rigSucceeded,
+  succeeded,
+} from "../../lib/meshy/__tests__/fixtures";
+import {
+  createPipelineStore,
+  KEY_STORAGE_KEY,
+  type TickScheduler,
+} from "../../components/pipeline/store";
+import type { StorageAdapter } from "../../lib/meshy/storage";
+import { PIPELINE_STAGES, STAGE_CREDITS } from "../../lib/meshy/types";
+import { createEmptyRun, createPipeline, POLL_INTERVAL_MS } from "../../lib/meshy/pipeline";
 import {
   creditCopy,
   MASKED_KEY_HEADER,
@@ -41,7 +44,7 @@ import {
   stageRequest,
 } from "../../components/pipeline/api-descriptor";
 
-function memoryStorage(): StorageAdapter & { getItem(key: string): string | null } {
+function memoryStorage(): StorageAdapter {
   const map = new Map<string, string>();
   return {
     getItem: (key) => map.get(key) ?? null,
@@ -55,92 +58,79 @@ const inertScheduler: TickScheduler = {
   clearInterval: () => undefined,
 };
 
-/** A run with every upstream task id populated, as after a full chain. */
-function chainedRun(): PipelineRun {
-  const run = createEmptyRun("a bronze knight with a tower shield");
-  run.stages.preview.taskId = "preview-0001";
-  run.stages.refine.taskId = "refine-0002";
-  run.stages.remesh.taskId = "remesh-0003";
-  run.stages.rig.taskId = "rigging-0004";
-  return run;
-}
-
 describe("stageRequest ↔ client sync", () => {
-  it("matches the exact path and body the real client sends, for all nine stages", async () => {
-    const captured: Array<{ path: string; body: unknown }> = [];
-    const transport: MeshyTransport = async (path, init) => {
-      captured.push({ path, body: init?.body });
-      return { result: "task-created" };
-    };
-    const client = createMeshyClient(transport);
-    const run = chainedRun();
-
-    await client.createPreviewTask(run.prompt);
-    await client.createRefineTask("preview-0001", run.prompt);
-    await client.createRemeshTask("refine-0002", REMESH_TARGET_POLYCOUNT);
-    await client.createRigTask("remesh-0003");
-    for (const clip of ANIMATION_CLIPS) await client.createAnimationTask("rigging-0004", clip);
-
-    const stages: StageId[] = [...PIPELINE_STAGES];
-    expect(captured).toHaveLength(stages.length);
-    stages.forEach((stage, i) => {
-      const descriptor = stageRequest(run, stage);
-      expect(descriptor.method).toBe("POST");
-      expect(descriptor.path).toBe(captured[i]!.path);
-      expect(descriptor.body).toEqual(captured[i]!.body);
+  it("matches the exact path and body a real run sent, for all five stages", async () => {
+    const { transport, calls } = makeFixtureTransport({
+      [`POST ${TEXT_TO_3D_PATH}`]: [{ body: created("mesh-0001") }],
+      [`POST ${RIG_CHECK_PATH}`]: [{ body: created("check-0002") }],
+      [`POST ${RETEXTURE_PATH}`]: [{ body: created("texture-0003") }],
+      [`POST ${RIGGING_PATH}`]: [{ body: created("rig-0004") }],
+      [`POST ${ANIMATIONS_PATH}`]: [{ body: created("animate-0005") }],
+      [`GET ${TASKS_PATH}/:id`]: [
+        { body: succeeded("mesh-0001", 10) },
+        { body: checkSucceeded("check-0002") },
+        { body: succeeded("texture-0003", 10) },
+        { body: rigSucceeded("rig-0004", 5) },
+        { body: animationSucceeded("animate-0005", 15) },
+      ],
     });
-  });
+    let now = 0;
+    const pipeline = createPipeline({
+      client: createMeshyClient(transport),
+      clock: { now: () => now },
+    });
+    pipeline.start("a bronze knight with a tower shield");
+    for (let i = 0; i < 10 && pipeline.getRun().status === "running"; i += 1) {
+      await pipeline.tick();
+      now += POLL_INTERVAL_MS;
+    }
 
-  it("marks the v2/v1 split off the real path constants", () => {
-    const run = chainedRun();
-    expect(stageRequest(run, "preview").version).toBe("v2");
-    expect(stageRequest(run, "refine").version).toBe("v2");
-    for (const stage of ["remesh", "rig", "animate:idle"] as StageId[]) {
-      expect(stageRequest(run, stage).version).toBe("v1");
-    }
-    expect(TEXT_TO_3D_PATH).toContain("/v2/");
-    for (const path of [REMESH_PATH, RIGGING_PATH, ANIMATIONS_PATH]) {
-      expect(path).toContain("/v1/");
-    }
+    const run = pipeline.getRun();
+    expect(run.status).toBe("succeeded");
+    const creates = calls.filter((call) => call.key.startsWith("POST "));
+    expect(creates.map(({ path, body }) => ({ path, body }))).toEqual(
+      PIPELINE_STAGES.map((stage) => stageRequest(run, stage)),
+    );
   });
 
   it("uses honest placeholders while upstream ids are unknown", () => {
     const run = createEmptyRun("a knight");
-    expect(stageRequest(run, "refine").body.preview_task_id).toBe("<preview-task-id>");
-    expect(stageRequest(run, "rig").body.input_task_id).toBe("<remesh-task-id>");
-    expect(stageRequest(run, "animate:walk").body.rig_task_id).toBe("<rig-task-id>");
+    expect(stageRequest(run, "check").body.input_task_id).toBe("<mesh-task-id>");
+    expect(stageRequest(run, "texture").body.input_task_id).toBe("<mesh-task-id>");
+    expect(stageRequest(run, "rig").body.input_task_id).toBe("<texture-task-id>");
+    expect(stageRequest(run, "animate").body.rig_task_id).toBe("<rig-task-id>");
   });
 });
 
 describe("stageCurl", () => {
   it("produces a runnable curl against the real Meshy host with an env-var key", () => {
-    const curl = stageCurl(stageRequest(chainedRun(), "refine"));
-    expect(curl).toContain("curl -X POST https://api.meshy.ai/openapi/v2/text-to-3d");
+    const run = createEmptyRun("a knight");
+    run.stages.mesh.taskId = "mesh-0001";
+    const curl = stageCurl(stageRequest(run, "texture"));
+    expect(curl).toContain("curl -X POST https://api.meshy.ai/openapi/v2/retexture");
     expect(curl).toContain('-H "Authorization: Bearer $MESHY_API_KEY"');
-    expect(curl).toContain('"preview_task_id": "preview-0001"');
+    expect(curl).toContain('"input_task_id": "mesh-0001"');
   });
 
-  it("each animate stage carries its own integer action_id", () => {
-    const run = chainedRun();
-    const seen = new Set<unknown>();
-    for (const clip of ANIMATION_CLIPS) {
-      const body = stageRequest(run, `animate:${clip}`).body;
-      expect(typeof body.action_id).toBe("number");
-      seen.add(body.action_id);
-    }
-    expect(seen.size).toBe(ANIMATION_CLIPS.length);
+  it("a prompt with apostrophes still produces a runnable single-quoted curl", () => {
+    const run = createEmptyRun("a knight's sword and the jester's cap");
+    const curl = stageCurl(stageRequest(run, "mesh"));
+    // Every single quote in the payload is closed-escaped-reopened ('\'').
+    expect(curl).toContain(String.raw`knight'\''s sword`);
+    // The -d payload remains wrapped in single quotes.
+    expect(curl).toMatch(/-d '\{[\s\S]*\}'$/);
   });
 });
 
 describe("key redaction", () => {
-  it("a key living in the store and sessionStorage never reaches any panel string", async () => {
+  it("a key living in the store and sessionStorage never reaches any panel string", () => {
     // The real threat model: the key exists in store state + key storage while
     // the panel derives its strings. Run a live store carrying the key, then
     // derive every panel string from its run snapshot. A future refactor that
     // threads store state into the descriptors fails here.
     const secret = "msy_TEST_SECRET_value_1234567890";
     const { transport } = makeFixtureTransport({
-      [`POST ${TEXT_TO_3D_PATH}`]: [{ body: { result: "preview-0001" } }],
+      [`POST ${TEXT_TO_3D_PATH}`]: [{ body: created("mesh-0001") }],
     });
     const keyStorage = memoryStorage();
     const store = createPipelineStore({
@@ -172,97 +162,22 @@ describe("key redaction", () => {
   });
 });
 
-describe("curl shell safety", () => {
-  it("a prompt with apostrophes still produces a runnable single-quoted curl", () => {
-    const run = createEmptyRun("a knight's sword and the jester's cap");
-    const curl = stageCurl(stageRequest(run, "preview"));
-    // Every single quote in the payload is closed-escaped-reopened ('\'').
-    expect(curl).toContain(String.raw`knight'\''s sword`);
-    // The -d payload remains wrapped in single quotes.
-    expect(curl).toMatch(/-d '\{[\s\S]*\}'$/);
-  });
-});
-
 describe("creditCopy", () => {
   it("pending stages quote the published price; terminal stages show real consumption", () => {
-    const run = chainedRun();
-    expect(creditCopy(run.stages.preview, "preview")).toBe(
-      `${String(STAGE_CREDITS.preview)} credits`,
-    );
+    const { mesh, check, rig } = createEmptyRun("a knight").stages;
+    expect(creditCopy(mesh, "mesh")).toBe(`${String(STAGE_CREDITS.mesh)} credits`);
+    expect(creditCopy(check, "check")).toBe("1 credit");
 
-    run.stages.preview.status = "succeeded";
-    run.stages.preview.creditCost = 20;
-    expect(creditCopy(run.stages.preview, "preview")).toBe("20 credits consumed");
+    mesh.status = "succeeded";
+    mesh.creditCost = 5;
+    expect(creditCopy(mesh, "mesh")).toBe("5 credits consumed");
 
-    run.stages.rig.status = "failed";
-    run.stages.rig.creditCost = 0;
-    expect(creditCopy(run.stages.rig, "rig")).toBe("0 credits — failed tasks auto-refund");
+    rig.status = "failed";
+    rig.creditCost = 0;
+    expect(creditCopy(rig, "rig")).toBe("0 credits — failed tasks auto-refund");
 
     // A failed task that DID consume credits never claims auto-refund (US-06).
-    run.stages.rig.creditCost = 2;
-    expect(creditCopy(run.stages.rig, "rig")).toBe("2 credits consumed — no auto-refund reported");
-  });
-});
-
-describe("stage body parameter pins", () => {
-  // The sync test proves client === panel; these pin the actual values so
-  // both can't drift together. Sources: docs.meshy.ai (fetched 2026-08-04).
-  it("preview requests meshy-6 with an explicit remesh phase (quad, 30k)", () => {
-    const body = stageRequest(chainedRun(), "preview").body;
-    expect(body).toEqual({
-      mode: "preview",
-      prompt: "a bronze knight with a tower shield",
-      pose_mode: "a-pose",
-      topology: "quad",
-      ai_model: "meshy-6",
-      // meshy-6 defaults should_remesh to false, which silently ignores
-      // topology/target_polycount — must be explicit.
-      should_remesh: true,
-      target_polycount: 30_000,
-    });
-  });
-
-  it("refine textures at 4k with the user's prompt leading the steer", () => {
-    const body = stageRequest(chainedRun(), "refine").body;
-    expect(body).toEqual({
-      mode: "refine",
-      preview_task_id: "preview-0001",
-      enable_pbr: true,
-      ai_model: "meshy-6",
-      texture_resolution: "4k",
-      remove_lighting: true,
-      texture_prompt:
-        "a bronze knight with a tower shield, clean fabric and materials, no text, no logos, no lettering",
-    });
-  });
-
-  it("buildRefineTexturePrompt keeps the combined prompt under Meshy's 600-char cap", () => {
-    const long = "x".repeat(700);
-    const combined = buildRefineTexturePrompt(long);
-    expect(combined.length).toBeLessThanOrEqual(600);
-    expect(combined.endsWith(REFINE_TEXTURE_STEER)).toBe(true);
-    expect(combined.startsWith("xxx")).toBe(true);
-    expect(buildRefineTexturePrompt("")).toBe(REFINE_TEXTURE_STEER);
-  });
-
-  it("buildRefineTexturePrompt trims a slice boundary that lands after a space", () => {
-    const combined = buildRefineTexturePrompt("word ".repeat(200));
-    expect(combined.length).toBeLessThanOrEqual(600);
-    expect(combined.includes(" ,")).toBe(false);
-  });
-
-  it("remesh requests quad topology — the docs default is triangle, and this mesh is what gets rigged", () => {
-    expect(stageRequest(chainedRun(), "remesh").body).toEqual({
-      input_task_id: "refine-0002",
-      topology: "quad",
-      target_polycount: REMESH_TARGET_POLYCOUNT,
-    });
-  });
-
-  it("rig pins the humanoid height explicitly", () => {
-    expect(stageRequest(chainedRun(), "rig").body).toEqual({
-      input_task_id: "remesh-0003",
-      height_meters: 1.7,
-    });
+    rig.creditCost = 2;
+    expect(creditCopy(rig, "rig")).toBe("2 credits consumed — no auto-refund reported");
   });
 });

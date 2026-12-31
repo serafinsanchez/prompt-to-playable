@@ -1,72 +1,77 @@
 /**
- * Typed Meshy API calls — thin, no polling (pipeline.ts owns cadence).
+ * Typed Meshy API v2 calls — thin, no polling (pipeline.ts owns cadence).
  *
- * Text to 3D is v2; rigging, animations, remesh, and balance are v1
- * (../claude-code-resources/MESHY_CLAUDE.md). Chaining is always by task id
- * (`preview_task_id` / `input_task_id`) — never download-and-reupload.
+ * `stageRequests` is the single definition of what each stage sends. The
+ * client posts it and the API panel displays it, so the two can't disagree.
+ * Chaining is always by task id — never download-and-reupload. v2 rejects
+ * unknown parameters with a 400, so nothing speculative belongs in a body.
  */
 
-import { REMESH_TARGET_POLYCOUNT, type AnimationClip, type MeshyTask } from "./types";
+import { ANIMATION_CLIPS, type AnimationClip, type MeshyTask } from "./types";
 import type { MeshyTransport } from "./transport";
 
 export const TEXT_TO_3D_PATH = "/openapi/v2/text-to-3d";
+export const RIG_CHECK_PATH = "/openapi/v2/rigging/check";
+export const RETEXTURE_PATH = "/openapi/v2/retexture";
+export const RIGGING_PATH = "/openapi/v2/rigging";
+export const ANIMATIONS_PATH = "/openapi/v2/animations";
+/** One read route for every task type. */
+export const TASKS_PATH = "/openapi/v2/tasks";
+export const BALANCE_PATH = "/openapi/v2/balance";
 
 /**
- * Rig-friendly generation defaults, always sent on preview (docs.meshy.ai
- * text-to-3d v2; `symmetry_mode`/`is_a_t_pose` are deprecated no-ops).
- * A-pose over T-pose: auto-skinning handles ~45° shoulders better, and a
- * neutral standing pose is what the rigging stage needs — action poses are
- * the top cause of bad rigs and duplicated-limb artifacts.
+ * Meshy's newest smart-topology model: it builds the mesh at a game-ready face
+ * count, so there is no remesh stage decimating a dense sculpt afterwards. The
+ * docs still suggest meshy-t2.5 for rigged characters because it can't make
+ * quads, which finger bones reject; asking T3 for triangles settles that too.
+ * Pinned, not an alias, so runs are reproducible and the panel teaches a choice.
  */
-export const PREVIEW_POSE_MODE = "a-pose";
-/** Quads deform better under skinning than triangle soup. */
-export const PREVIEW_TOPOLOGY = "quad";
+export const MESH_AI_MODEL = "meshy-t3";
+/**
+ * T3 makes quads unless told otherwise. A GLB stores triangles either way, and
+ * for a quad mesh Meshy's animate GLB came back with the base color alone: the
+ * metallic-roughness and normal maps we had paid for were gone.
+ */
+export const MESH_TOPOLOGY = "triangle";
+/** T3's own default budget in triangles (range 100–50,000), sent so the panel shows it. */
+export const MESH_TARGET_POLYCOUNT = 15_000;
+/** Limbs clear of the torso give auto-skinning the cleanest weights. */
+export const MESH_POSE_MODE = "t-pose";
 
 /**
- * Pinned generation model for both preview and refine (docs.meshy.ai
- * text-to-3d v2). Pinned instead of "latest" so results are reproducible
- * and the API panel teaches a real choice.
+ * Meshy 7 is the texture model that takes a text prompt AND makes PBR maps.
+ * (meshy-n1, the docs' other suggestion for characters, needs a reference
+ * image and makes base color only.)
  */
-export const TEXT_TO_3D_AI_MODEL = "meshy-6";
+export const TEXTURE_MODEL = "meshy-7";
 /**
- * meshy-6 defaults should_remesh to FALSE — without forcing it on, the
- * topology/target_polycount params below are silently ignored and preview
- * returns raw high-poly triangles.
+ * 4k costs the same 10 credits, but a real run came back at 23 MB per GLB:
+ * the normal map grows too. The character is never big enough on screen to
+ * show it, and the visitor's browser has to download it.
  */
-export const PREVIEW_SHOULD_REMESH = true;
-/** Same budget the remesh stage targets — literally shared, not just numerically equal. */
-export const PREVIEW_TARGET_POLYCOUNT = REMESH_TARGET_POLYCOUNT;
+export const TEXTURE_RESOLUTION = "2k";
+/** Generative texturing can't spell — steer it away from lettering. */
+export const TEXTURE_STEER = "clean fabric and materials, no text, no logos, no lettering";
+/** v2 returns 400 past this. */
+const TEXTURE_PROMPT_MAX = 800;
 
-/**
- * Refine texture steer: generative texturing can't spell, so any prompt
- * that implies logos or jersey lettering comes back as smudged glyphs.
- * Appended to the user's prompt — never sent alone, or the texture pass
- * loses the character description entirely.
- */
-export const REFINE_TEXTURE_STEER =
-  "clean fabric and materials, no text, no logos, no lettering";
-/** docs.meshy.ai: base color resolution, default 2k. 4k is the visual ceiling worth paying for. */
-export const REFINE_TEXTURE_RESOLUTION = "4k";
-/** Delit base color (v6 default, sent explicitly) — the R3F scene does its own lighting. */
-export const REFINE_REMOVE_LIGHTING = true;
-
-/** Meshy caps texture_prompt at 600 chars; user prompt leads, steer always survives. */
-const TEXTURE_PROMPT_MAX = 600;
-export function buildRefineTexturePrompt(prompt: string): string {
-  const lead = prompt.slice(0, TEXTURE_PROMPT_MAX - REFINE_TEXTURE_STEER.length - 2).trimEnd();
-  return lead ? `${lead}, ${REFINE_TEXTURE_STEER}` : REFINE_TEXTURE_STEER;
+/** User prompt leads, steer always survives the cap. */
+export function buildTexturePrompt(prompt: string): string {
+  const lead = prompt.slice(0, TEXTURE_PROMPT_MAX - TEXTURE_STEER.length - 2).trimEnd();
+  return lead ? `${lead}, ${TEXTURE_STEER}` : TEXTURE_STEER;
 }
-export const RIGGING_PATH = "/openapi/v1/rigging";
-export const ANIMATIONS_PATH = "/openapi/v1/animations";
-export const REMESH_PATH = "/openapi/v1/remesh";
-export const BALANCE_PATH = "/openapi/v1/balance";
 
+/** v2 has no default height; 1.7 m keeps every character at playground scale. */
+export const RIG_HEIGHT_METERS = 1.7;
 /**
- * Meshy animation-library action ids for the five locomotion clips
- * (docs.meshy.ai Animation Library Reference, validated in TASK-05).
- * `v1/animations` takes `rig_task_id` + integer `action_id` — not the
- * `input_task_id`/`action` string shape the other chained endpoints use.
+ * Mixamo bone names, so a downloaded character retargets in Unity, Unreal,
+ * and Blender without a bone map. Fingers stay off (`include_fingers`): the
+ * whole task fails on mitten or claw hands, and any prompt can produce those.
  */
+export const RIG_SKELETON_TEMPLATE = "mixamo";
+export const RIG_ANIMATION_TYPE = "biped";
+
+/** Animation-library action id per clip (GET /openapi/v2/animations/library). */
 export const ANIMATION_CLIP_ACTIONS: Record<AnimationClip, number> = {
   idle: 0, // Idle
   walk: 30, // Casual_Walk
@@ -75,105 +80,88 @@ export const ANIMATION_CLIP_ACTIONS: Record<AnimationClip, number> = {
   emote: 28, // Big_Wave_Hello
 };
 
-/**
- * Remesh defaults to TRIANGLE topology (docs.meshy.ai) — but this stage's
- * output is what rigging skins, and quads deform far better under skinning.
- * Requesting quad on preview alone is not enough; it must be re-asserted here.
- */
-export const REMESH_TOPOLOGY = "quad";
-/** Explicit humanoid scale for auto-rigging (docs default 1.7m) — deterministic playground scale. */
-export const RIG_HEIGHT_METERS = 1.7;
+export interface StageRequest {
+  path: string;
+  body: Record<string, unknown>;
+}
 
-/**
- * Where a task's GLB lives depends on the endpoint family: text-to-3d (and
- * remesh) publish `model_urls.glb`; rigging and animation nest URLs under
- * `result`. One extractor so the pipeline stays shape-agnostic.
- */
+export const stageRequests = {
+  /** Mesh only: `should_texture: false` is v2's replacement for a preview task. */
+  mesh: (prompt: string): StageRequest => ({
+    path: TEXT_TO_3D_PATH,
+    body: {
+      prompt,
+      ai_model: MESH_AI_MODEL,
+      topology: MESH_TOPOLOGY,
+      should_texture: false,
+      target_polycount: MESH_TARGET_POLYCOUNT,
+      pose_mode: MESH_POSE_MODE,
+      // Omitting target_formats generates five formats; the app reads one.
+      target_formats: ["glb"],
+    },
+  }),
+  check: (meshTaskId: string): StageRequest => ({
+    path: RIG_CHECK_PATH,
+    body: { input_task_id: meshTaskId },
+  }),
+  texture: (meshTaskId: string, prompt: string): StageRequest => ({
+    path: RETEXTURE_PATH,
+    body: {
+      input_task_id: meshTaskId,
+      texture_model: TEXTURE_MODEL,
+      texture_prompt: buildTexturePrompt(prompt),
+      enable_pbr: true,
+      texture_resolution: TEXTURE_RESOLUTION,
+    },
+  }),
+  rig: (textureTaskId: string): StageRequest => ({
+    path: RIGGING_PATH,
+    body: {
+      input_task_id: textureTaskId,
+      height_meters: RIG_HEIGHT_METERS,
+      animation_type: RIG_ANIMATION_TYPE,
+      skeleton_template: RIG_SKELETON_TEMPLATE,
+    },
+  }),
+  /** One task, one GLB, five clips — in exactly ANIMATION_CLIPS order. */
+  animate: (rigTaskId: string): StageRequest => ({
+    path: ANIMATIONS_PATH,
+    body: {
+      rig_task_id: rigTaskId,
+      action_ids: ANIMATION_CLIPS.map((clip) => ANIMATION_CLIP_ACTIONS[clip]),
+    },
+  }),
+};
+
+/** A task's GLB, whichever family made it; null while running and for rig checks. */
 export function taskGlbUrl(task: MeshyTask): string | null {
   return (
-    task.model_urls?.glb ??
-    task.result?.rigged_character_glb_url ??
-    task.result?.animation_glb_url ??
+    task.output?.model_urls?.glb ??
+    task.output?.rigged_character_glb_url ??
+    task.output?.animation_glb_url ??
     null
   );
 }
 
 export interface MeshyClient {
-  /** POST v2 text-to-3d { mode: "preview" } → task id. */
-  createPreviewTask(prompt: string): Promise<string>;
-  /** POST v2 text-to-3d { mode: "refine", preview_task_id } with 4k PBR steered by the run prompt → task id. */
-  createRefineTask(previewTaskId: string, prompt: string): Promise<string>;
-  getTextTo3DTask(taskId: string): Promise<MeshyTask>;
-  /** POST v1 rigging chained by input_task_id → task id. */
-  createRigTask(inputTaskId: string): Promise<string>;
-  getRigTask(taskId: string): Promise<MeshyTask>;
-  /** POST v1 animations chained by rig_task_id for one clip → task id. */
-  createAnimationTask(rigTaskId: string, clip: AnimationClip): Promise<string>;
-  getAnimationTask(taskId: string): Promise<MeshyTask>;
-  /** POST v1 remesh chained by input_task_id → task id (mandatory before rig — refine output exceeds rigging's 300k-face limit). */
-  createRemeshTask(inputTaskId: string, targetPolycount?: number): Promise<string>;
-  getRemeshTask(taskId: string): Promise<MeshyTask>;
-  /** GET v1 balance → remaining credits. */
+  /** POST a stage request → task id. */
+  createTask(request: StageRequest): Promise<string>;
+  /** GET any task by id. */
+  getTask(taskId: string): Promise<MeshyTask>;
+  /** Remaining credits. Free. */
   getBalance(): Promise<number>;
 }
 
 export function createMeshyClient(transport: MeshyTransport): MeshyClient {
-  const create = async (path: string, body: Record<string, unknown>): Promise<string> => {
-    const json = await transport(path, { method: "POST", body });
-    const result =
-      typeof json === "object" && json !== null
-        ? (json as Record<string, unknown>).result
-        : undefined;
-    if (typeof result !== "string" || result === "") {
-      throw new Error(`Meshy create response for ${path} carried no "result" task id`);
-    }
-    return result;
-  };
-
-  const get = async (path: string, taskId: string): Promise<MeshyTask> =>
-    (await transport(`${path}/${taskId}`)) as MeshyTask;
-
   return {
-    createPreviewTask: (prompt) =>
-      create(TEXT_TO_3D_PATH, {
-        mode: "preview",
-        prompt,
-        pose_mode: PREVIEW_POSE_MODE,
-        topology: PREVIEW_TOPOLOGY,
-        ai_model: TEXT_TO_3D_AI_MODEL,
-        should_remesh: PREVIEW_SHOULD_REMESH,
-        target_polycount: PREVIEW_TARGET_POLYCOUNT,
-      }),
-    createRefineTask: (previewTaskId, prompt) =>
-      create(TEXT_TO_3D_PATH, {
-        mode: "refine",
-        preview_task_id: previewTaskId,
-        enable_pbr: true,
-        ai_model: TEXT_TO_3D_AI_MODEL,
-        texture_resolution: REFINE_TEXTURE_RESOLUTION,
-        remove_lighting: REFINE_REMOVE_LIGHTING,
-        texture_prompt: buildRefineTexturePrompt(prompt),
-      }),
-    getTextTo3DTask: (taskId) => get(TEXT_TO_3D_PATH, taskId),
-    createRigTask: (inputTaskId) =>
-      create(RIGGING_PATH, { input_task_id: inputTaskId, height_meters: RIG_HEIGHT_METERS }),
-    getRigTask: (taskId) => get(RIGGING_PATH, taskId),
-    createAnimationTask: (rigTaskId, clip) =>
-      create(ANIMATIONS_PATH, {
-        rig_task_id: rigTaskId,
-        action_id: ANIMATION_CLIP_ACTIONS[clip],
-      }),
-    getAnimationTask: (taskId) => get(ANIMATIONS_PATH, taskId),
-    createRemeshTask: (inputTaskId, targetPolycount) =>
-      create(REMESH_PATH, {
-        input_task_id: inputTaskId,
-        topology: REMESH_TOPOLOGY,
-        ...(targetPolycount !== undefined ? { target_polycount: targetPolycount } : {}),
-      }),
-    getRemeshTask: (taskId) => get(REMESH_PATH, taskId),
-    getBalance: async () => {
-      const json = (await transport(BALANCE_PATH)) as { balance: number };
-      return json.balance;
+    createTask: async ({ path, body }) => {
+      const task = (await transport(path, { method: "POST", body })) as Partial<MeshyTask> | null;
+      if (typeof task?.id !== "string" || task.id === "") {
+        throw new Error(`Meshy create response for ${path} carried no task id`);
+      }
+      return task.id;
     },
+    getTask: async (taskId) => (await transport(`${TASKS_PATH}/${taskId}`)) as MeshyTask,
+    getBalance: async () => ((await transport(BALANCE_PATH)) as { balance: number }).balance,
   };
 }

@@ -9,6 +9,7 @@
 
 import { useId, useState, type FormEvent } from "react";
 import { detectActionLanguage, detectHeldProps } from "../../lib/meshy/prompt-craft";
+import { GATE_CREDITS, TOTAL_CREDITS } from "../../lib/meshy/types";
 import { usePipeline } from "./use-pipeline";
 
 /** Quote the visitor's own words back, capped so the hint stays one breath. */
@@ -113,7 +114,8 @@ export function PromptBar() {
           once a run succeeds: its forecast would rhyme against the receipt. */}
       {!succeeded && (
         <p className="font-mono text-xs text-muted">
-          Two legs rig best. 55 credits. About 10 minutes.
+          Two legs rig best. {TOTAL_CREDITS} credits, {GATE_CREDITS} before you
+          approve the mesh.
         </p>
       )}
     </form>

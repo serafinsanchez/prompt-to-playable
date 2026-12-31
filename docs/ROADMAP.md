@@ -1,13 +1,15 @@
 # ROADMAP — Prompt to Playable
 
 > Three phases inside the 3-day assignment window (PRD §6: hard deadline). Each phase is shippable on its own: P0 proves the risky part works, P1 is the product, P2 is the submission.
+>
+> **Since then (2026-12-31):** the criteria below are the original ones, written for Meshy API v1. The live pipeline now runs on API v2: mesh → rig check → texture → rig → one five-clip animation task, 41 credits instead of 55. See the [trade-off log](../ARCHITECTURE.md#6-trade-off-log). The first live v2 run is TASK-13 in the [backlog](backlog.md#inbox).
 
 ## P0: Prove the pipeline, stand the stage — the risky bets resolve before any product UI exists.
 
 **Acceptance criteria:**
 
-- [ ] One biped character has gone prompt → preview → refine → rig → 5 animation clips through the typed client, and all five clips play on one skeleton in a minimal 3D harness — or the fallback ladder (2 clips / single showcase) has been invoked and logged in `docs/ARCHITECTURE.md`'s Trade-off log.
-- [ ] The deployed skeleton app serves a page styled from `DESIGN.md` tokens, and the Meshy proxy passes a test-mode-key smoke test while rejecting non-Meshy paths.
+- [ ] One biped character has gone prompt → preview → refine → rig → 5 animation clips through the typed client, and all five clips play on one skeleton in a minimal 3D harness — or the fallback ladder (2 clips / single showcase) has been invoked and logged in `ARCHITECTURE.md`'s Trade-off log.
+- [ ] The deployed skeleton app serves a page styled from `DESIGN.md` tokens, and the Meshy proxy passes a smoke test with a real key while rejecting non-Meshy paths.
 - [ ] The pipeline state machine passes fixture-driven tests for: happy path, stage failure, both 429 flavors, and resume-from-storage.
 - [ ] Credit budget confirmed: balance check shows the gallery plan (~8–12 characters at ~55 credits each) fits the grant, or the credit-request email has been sent.
 

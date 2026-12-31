@@ -9,8 +9,8 @@
  * the visitor's own words fight it. Isomorphic, pure — no window, no state.
  */
 
-/** Meshy's text-to-3d prompt ceiling (docs.meshy.ai, both modes). */
-export const MAX_PROMPT_LENGTH = 600;
+/** Meshy's v2 Text to 3D prompt ceiling — longer returns 400. */
+export const MAX_PROMPT_LENGTH = 800;
 
 /**
  * Appended to every live prompt. Each phrase earns its place: standing/neutral
@@ -21,7 +21,7 @@ export const MAX_PROMPT_LENGTH = 600;
 export const CHARACTER_SCAFFOLD =
   "full body game character, standing in a neutral pose, symmetrical, empty hands, no held objects, low-poly, game ready";
 
-/** User prompt + scaffold, capped at 600 chars — the scaffold always survives. */
+/** User prompt + scaffold, capped at MAX_PROMPT_LENGTH — the scaffold always survives. */
 export function scaffoldPrompt(prompt: string): string {
   const scaffolded = `${prompt.trim()}, ${CHARACTER_SCAFFOLD}`;
   if (scaffolded.length <= MAX_PROMPT_LENGTH) return scaffolded;

@@ -13,8 +13,8 @@
 
 import {
   MeshyApiError,
-  NoMoreConcurrentTasksError,
   RateLimitExceededError,
+  TaskLimitReachedError,
 } from "./types";
 
 export interface TransportInit {
@@ -29,7 +29,12 @@ export type MeshyTransport = (path: string, init?: TransportInit) => Promise<unk
 export type FetchLike = (
   url: string,
   init: { method: string; headers: Record<string, string>; body?: string },
-) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
+) => Promise<{
+  ok: boolean;
+  status: number;
+  headers: { get(name: string): string | null };
+  text(): Promise<string>;
+}>;
 
 export interface BrowserTransportOptions {
   /** Read the visitor's key at call time (React state / sessionStorage owner). */
@@ -64,6 +69,21 @@ function defaultFetch(): FetchLike {
   return globalThis.fetch.bind(globalThis) as FetchLike;
 }
 
+/**
+ * 429s that waiting fixes, not slowing down. `concurrent_task_limit_reached`
+ * is the unlimited-plan flavor of the same "no free slot" state.
+ */
+const TASK_LIMIT_CODES: ReadonlySet<string> = new Set([
+  "pending_task_limit_reached",
+  "concurrent_task_limit_reached",
+]);
+
+/** `Retry-After` in delta-seconds, the form Meshy sends; anything else is ignored. */
+function retryAfterMs(header: string | null): number | null {
+  if (header === null || !/^\d+$/.test(header.trim())) return null;
+  return Number(header) * 1000;
+}
+
 async function send(
   fetchImpl: FetchLike,
   url: string,
@@ -82,11 +102,11 @@ async function send(
 
   const code = readString(json, "code");
   const message = readString(json, "message") ?? text;
-  if (response.status === 429 && code === "NoMoreConcurrentTasks") {
-    throw new NoMoreConcurrentTasksError(message);
+  if (response.status === 429 && code !== null && TASK_LIMIT_CODES.has(code)) {
+    throw new TaskLimitReachedError(message, code);
   }
   if (response.status === 429) {
-    throw new RateLimitExceededError(message);
+    throw new RateLimitExceededError(message, retryAfterMs(response.headers.get("retry-after")));
   }
   throw new MeshyApiError(response.status, code, message);
 }

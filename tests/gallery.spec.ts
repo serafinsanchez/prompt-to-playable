@@ -76,10 +76,14 @@ test("clicking a gallery card swaps the character without a reload", async ({ pa
   await page.waitForFunction(() => window.__ptpCharacterPosition !== undefined);
   const before = await page.evaluate(() => [...window.__ptpCharacterPosition!]);
   await page.keyboard.down("KeyW");
-  await page.waitForTimeout(800);
+  // Polled, not slept: software-rendered WebGL covers far less ground per second.
+  await expect
+    .poll(async () => {
+      const after = await page.evaluate(() => [...window.__ptpCharacterPosition!]);
+      return Math.hypot(after[0] - before[0], after[2] - before[2]);
+    })
+    .toBeGreaterThan(0.2);
   await page.keyboard.up("KeyW");
-  const after = await page.evaluate(() => [...window.__ptpCharacterPosition!]);
-  expect(Math.hypot(after[0] - before[0], after[2] - before[2])).toBeGreaterThan(0.2);
 });
 
 test("a broken manifest degrades to an inline error, not a crash", async ({ page }) => {

@@ -81,7 +81,7 @@ export function CompletionActions({
 
   const expired = runAssetsExpired(run, now);
   const plan = expired ? [] : downloadPlan(run);
-  // Play exists exactly when the swap will work: rig + all five clips.
+  // Play exists exactly when the swap will work: rig + the five-clip GLB.
   const playable = !expired && generatedCharacterSource(run) !== null;
 
   return (

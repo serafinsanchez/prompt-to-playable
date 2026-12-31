@@ -1,18 +1,20 @@
 "use client";
 
 import { useGLTF } from "@react-three/drei";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import type * as THREE from "three";
 import {
+  assertCompleteClips,
   bindCharacterClips,
-  CLIP_NAMES,
+  clipsByName,
+  clipUrls,
   type BoundCharacter,
   type CharacterSource,
   type ClipName,
 } from "./clip-binding";
-import { normalizeClipFacing } from "./clip-facing";
-import { normalizeMeshyMaterials } from "./meshy-material";
+import { lightMappedMetals, normalizeMeshyMaterials } from "./meshy-material";
+import { prepareClips, type PreparedClips } from "./prepare-clips";
 
 /**
  * Load a character's rig + clip GLBs and bind them through one mixer
@@ -23,24 +25,21 @@ import { normalizeMeshyMaterials } from "./meshy-material";
 export function useBoundCharacter(source: CharacterSource): {
   scene: THREE.Object3D;
   bound: BoundCharacter;
+  /** What the clips' feet do, measured at load. Drives the locomotion blend. */
+  motion: PreparedClips;
 } {
   const rig = useGLTF(source.rig);
-  const clipUrls = useMemo(
-    () => CLIP_NAMES.map((name) => source.clips[name]),
-    [source],
-  );
-  const clipGltfs = useGLTF(clipUrls);
+  const urls = useMemo(() => clipUrls(source), [source]);
+  const clipGltfs = useGLTF(urls);
 
-  const bound = useMemo(() => {
-    const clips = Object.fromEntries(
-      CLIP_NAMES.map((name, i) => [name, clipGltfs[i].animations[0] ?? null]),
-    ) as Record<ClipName, THREE.AnimationClip | null>;
-    // Meshy clips don't share a root orientation — align them all to idle's.
-    normalizeClipFacing(rig.scene, clips);
+  const { bound, motion } = useMemo(() => {
+    const clips = clipsByName(source, clipGltfs);
+    assertCompleteClips(clips);
     // Meshy rigs glow their own basecolor and default to full metal — undo both.
     normalizeMeshyMaterials(rig.scene);
-    return bindCharacterClips(rig.scene, clips);
-  }, [rig.scene, clipGltfs]);
+    const motion = prepareClips(rig.scene, clips);
+    return { bound: bindCharacterClips(rig.scene, motion.clips), motion };
+  }, [source, rig.scene, clipGltfs]);
 
   useEffect(
     () => () => {
@@ -49,12 +48,16 @@ export function useBoundCharacter(source: CharacterSource): {
     [bound],
   );
 
-  return { scene: rig.scene, bound };
+  // The stage sets its environment in an effect that runs before this one.
+  const stage = useThree((state) => state.scene);
+  useEffect(() => lightMappedMetals(rig.scene, stage.environment), [rig.scene, stage]);
+
+  return { scene: rig.scene, bound, motion };
 }
 
 /**
  * Static display character: keeps the named clip playing. The
- * controllable knight lives in `controlled-character.tsx`.
+ * controllable knight lives in `character-body.tsx`.
  */
 export function Character({
   source,

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { createEmptyRun } from "../pipeline";
 import { clearRun, loadRun, saveRun, STORAGE_KEY, STORAGE_VERSION, type StorageAdapter } from "../storage";
-import { PIPELINE_STAGES, type PipelineRun, type StageState } from "../types";
+import type { PipelineRun } from "../types";
 
 function memoryStorage(): StorageAdapter & { dump(): Map<string, string> } {
   const map = new Map<string, string>();
@@ -13,36 +14,40 @@ function memoryStorage(): StorageAdapter & { dump(): Map<string, string> } {
   };
 }
 
+/** Mesh and its check done, texture running, the rest untouched. */
 function sampleRun(): PipelineRun {
-  const stages = Object.fromEntries(
-    PIPELINE_STAGES.map((stage): [string, StageState] => [
-      stage,
-      {
-        stage,
-        status: stage === "preview" ? "succeeded" : stage === "refine" ? "running" : "pending",
-        taskId: stage === "preview" ? "preview-0001" : stage === "refine" ? "refine-0002" : null,
-        progress: stage === "preview" ? 100 : 0,
-        precedingTasks: null,
-        creditCost: stage === "preview" ? 20 : null,
-        modelUrl: stage === "preview" ? "https://assets.meshy.test/preview-0001.glb" : null,
-        startedAt: stage === "preview" ? 1_000 : stage === "refine" ? 61_000 : null,
-        completedAt: stage === "preview" ? 60_000 : null,
-        error: null,
-      },
-    ]),
-  ) as PipelineRun["stages"];
-
-  return {
-    prompt: "a brave knight",
+  const run = createEmptyRun("a brave knight");
+  Object.assign(run, {
     status: "running",
-    stages,
     startedAt: 1_000,
-    completedAt: null,
-    creditsSpent: 20,
-    waitingForQueue: false,
-    rateLimitBackoffMs: null,
+    creditsSpent: 6,
     nextPollAt: 65_000,
-  };
+    meshApproved: true,
+  });
+  Object.assign(run.stages.mesh, {
+    status: "succeeded",
+    taskId: "mesh-0001",
+    progress: 100,
+    creditCost: 5,
+    modelUrl: "https://assets.meshy.test/mesh-0001.glb",
+    startedAt: 1_000,
+    completedAt: 60_000,
+  });
+  Object.assign(run.stages.check, {
+    status: "succeeded",
+    taskId: "check-0002",
+    progress: 100,
+    creditCost: 1,
+    startedAt: 60_000,
+    completedAt: 61_000,
+    rigCheck: { riggable: true, animatable: true, animation_type: "biped", reasons: [] },
+  });
+  Object.assign(run.stages.texture, {
+    status: "running",
+    taskId: "texture-0003",
+    startedAt: 61_000,
+  });
+  return run;
 }
 
 describe("storage", () => {
@@ -65,6 +70,7 @@ describe("storage", () => {
     const raw = storage.dump().get(STORAGE_KEY);
     expect(raw).toBeDefined();
     expect(JSON.parse(raw!).version).toBe(STORAGE_VERSION);
+    expect(STORAGE_VERSION).toBe(4);
   });
 
   it("discards an incompatible version cleanly: returns null and removes the entry", () => {
@@ -78,14 +84,22 @@ describe("storage", () => {
     expect(storage.getItem(STORAGE_KEY)).toBeNull();
   });
 
-  it("discards a stored v1 run on load — the 4-stage shape predates remesh", () => {
-    const storage = memoryStorage();
-    expect(STORAGE_VERSION).toBeGreaterThan(1);
-    storage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, run: sampleRun() }));
+  it.each([1, 2, 3])(
+    "discards a stored v%i run on load — its stages belong to the retired v1 graph",
+    (version) => {
+      const storage = memoryStorage();
+      storage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          version,
+          run: { prompt: "a brave knight", status: "running", stages: { preview: {}, refine: {} } },
+        }),
+      );
 
-    expect(loadRun(storage)).toBeNull();
-    expect(storage.getItem(STORAGE_KEY)).toBeNull();
-  });
+      expect(loadRun(storage)).toBeNull();
+      expect(storage.getItem(STORAGE_KEY)).toBeNull();
+    },
+  );
 
   it("discards corrupt JSON cleanly", () => {
     const storage = memoryStorage();

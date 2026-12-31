@@ -64,7 +64,7 @@ export interface PipelineStoreState {
   tickError: string | null;
   /** True after hydrate() ran once — guards React strict-mode double mounts. */
   hydrated: boolean;
-  /** True while the 4s interval is registered. */
+  /** True while the poll interval is registered. */
   ticking: boolean;
 
   setKey(key: string): void;
@@ -72,12 +72,12 @@ export interface PipelineStoreState {
   /** On mount: restore key + run; a non-terminal run resumes and keeps ticking. */
   hydrate(): void;
   start(prompt: string): void;
-  /** User-clicked retry of the failed stage (US-06): reuses upstream task ids, re-spends only that stage. */
+  /** User-clicked retry of the failed stage (US-06): reuses upstream task ids and re-spends as little as it can. */
   retry(): void;
-  /** Wave the gated preview through — refine and the rest of the spend proceed. */
-  approvePreview(): void;
-  /** Discard the gated preview (spend stays counted) and generate a fresh one. */
-  rerollPreview(): void;
+  /** Wave the gated mesh through — texturing and the rest of the spend proceed. Only offered when the rig check passed. */
+  approveMesh(): void;
+  /** Discard the gated mesh (spend stays counted) and generate a fresh one. */
+  rerollMesh(): void;
   /** Terminal affordance: clearRun + reset to the idle prompt state. */
   startOver(): void;
   /** Unmount cleanup — interval off; a later hydrate() resumes it. */
@@ -138,7 +138,7 @@ export function createPipelineStore(
       if (intervalHandle !== null) return;
       intervalHandle = scheduler.setInterval(() => void tickSafe(), POLL_INTERVAL_MS);
       set({ ticking: true });
-      void tickSafe(); // first advance now, not 4s from now
+      void tickSafe(); // first advance now, not one interval from now
     };
 
     const detach = (): void => {
@@ -154,7 +154,7 @@ export function createPipelineStore(
       pipeline = createPipeline({
         client,
         clock,
-        gatePreview: true, // browser runs pause for the visitor; Node runners never gate
+        gateMesh: true, // browser runs pause for the visitor; Node runners never gate
         ...(run !== undefined ? { run } : {}),
       });
       unsubscribe = pipeline.subscribe((snapshot) => {
@@ -240,20 +240,20 @@ export function createPipelineStore(
         startTicking();
       },
 
-      approvePreview: () => {
+      approveMesh: () => {
         const { run, apiKey, keyError } = get();
         // Keyless/rejected-key guard mirrors retry(): resuming would only 401.
         if (run?.status !== "awaiting-review" || apiKey === "" || keyError !== null) return;
         if (pipeline === null) return;
-        pipeline.approvePreview(); // emit → subscriber saves + mirrors
+        pipeline.approveMesh(); // emit → subscriber saves + mirrors
         startTicking();
       },
 
-      rerollPreview: () => {
+      rerollMesh: () => {
         const { run, apiKey, keyError } = get();
         if (run?.status !== "awaiting-review" || apiKey === "" || keyError !== null) return;
         if (pipeline === null) return;
-        pipeline.rerollPreview(); // emit → subscriber saves + mirrors
+        pipeline.rerollMesh(); // emit → subscriber saves + mirrors
         startTicking();
       },
 

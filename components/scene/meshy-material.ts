@@ -1,48 +1,80 @@
 import * as THREE from "three";
 
 /**
- * Meshy rig GLBs arrive with viewer hacks that fight a lit game scene
- * (live A/B evidence: docs/verification/2026-08-04-param-ab-report.md):
+ * Meshy rig GLBs arrive dressed for a web viewer, which fights a lit game
+ * scene. What was found, and what is done about it:
  *
- * 1. `emissiveTexture` = the basecolor with `emissiveFactor [1,1,1]` — the
- *    character glows its own paint so web viewers never show black. On our
- *    stage that addition blows delit (meshy-6 `remove_lighting`) metal
- *    basecolors out to pure white.
- * 2. Rigging drops the metallic-roughness map, so glTF defaults apply:
- *    metalness 1, roughness 1. Metalness 1 is actually the friend here —
- *    metals take no diffuse, so a near-white delit basecolor stops
- *    saturating under the stage lights — but roughness 1 turns the
- *    environment reflection into clay. Clamping roughness lets the IBL
- *    (StageEnvironment) render the basecolor as actual metal.
- * 3. `KHR_materials_specular` ships `specularColorFactor [2,2,2]` — an
- *    overdriven specular that doubles highlights; reset to neutral.
+ * 1. `emissiveTexture` is the basecolor at `emissiveFactor [1,1,1]`: the
+ *    character glows its own paint so viewers never show black. On our
+ *    stage that adds up to pure white. Switched off.
+ * 2. `KHR_materials_specular` ships `specularColorFactor [2,2,2]`, doubling
+ *    every highlight. Reset to neutral.
+ * 3. A rig without a metallic-roughness map (every API v1 one, or a v2
+ *    texture made without PBR) falls back to the glTF defaults: metalness 1, roughness 1. Metalness 1 helps,
+ *    since metal takes no diffuse and a near-white basecolor stops
+ *    saturating. Roughness 1 turns reflections into clay, so it is clamped
+ *    to where the environment light (StageEnvironment) reads as metal.
  *
- * normalizeMeshyMaterials() runs once at character load and only touches
- * knobs the asset left in viewer-hack state; a surviving MR map keeps its
- * authority untouched.
+ * The pipeline's own characters, gallery included, do carry the map, which says per pixel what is metal and
+ * what is cloth. Its factors are multipliers on that map, so 3 is skipped and
+ * only the glow and the highlight boost go. Its paint is also the metal's true
+ * color rather than near-white, so it needs a brighter room: see
+ * `lightMappedMetals`.
  */
 
 /**
- * Roughness clamp for materials whose metallic-roughness map Meshy dropped.
+ * Roughness clamp for materials that came without a metallic-roughness map.
  * Kept toward matte: the stage's hot key/rim lights are tuned for dark baked
  * textures, and glossier metal speculars them into white clipping.
  */
 export const MESHY_ROUGHNESS_MIN = 0.55;
 export const MESHY_ROUGHNESS_MAX = 0.8;
 
-/** Normalize every standard material under `root`; returns how many were touched. */
-export function normalizeMeshyMaterials(root: THREE.Object3D): number {
-  const seen = new Set<THREE.MeshStandardMaterial>();
+/**
+ * Environment strength for materials with a real metallic-roughness map. The
+ * scene's own level is held down for unmapped, near-white metal; at that
+ * level honest steel renders black, because metal shows only what it reflects.
+ */
+export const MAPPED_ENVIRONMENT_INTENSITY = 1;
 
+function standardMaterials(root: THREE.Object3D): Set<THREE.MeshStandardMaterial> {
+  const found = new Set<THREE.MeshStandardMaterial>();
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
-    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const material of materials) {
-      if (!(material instanceof THREE.MeshStandardMaterial)) continue;
-      seen.add(material);
+    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      if (material instanceof THREE.MeshStandardMaterial) found.add(material);
     }
   });
+  return found;
+}
+
+/**
+ * Give mapped materials the stage's environment at their own strength. three
+ * ignores `envMapIntensity` unless the material holds the map itself. Returns
+ * the undo: the scene owns the texture and will dispose of it.
+ */
+export function lightMappedMetals(
+  root: THREE.Object3D,
+  environment: THREE.Texture | null,
+): () => void {
+  const mapped = [...standardMaterials(root)].filter((material) => material.metalnessMap);
+  for (const material of mapped) {
+    material.envMap = environment;
+    material.envMapIntensity = MAPPED_ENVIRONMENT_INTENSITY;
+    material.needsUpdate = true;
+  }
+  return () => {
+    for (const material of mapped) {
+      material.envMap = null;
+      material.needsUpdate = true;
+    }
+  };
+}
+
+/** Normalize every standard material under `root`; returns how many were touched. */
+export function normalizeMeshyMaterials(root: THREE.Object3D): number {
+  const seen = standardMaterials(root);
 
   for (const material of seen) {
     material.emissiveIntensity = 0;

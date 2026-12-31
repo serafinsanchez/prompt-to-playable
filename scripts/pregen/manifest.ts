@@ -17,12 +17,24 @@ import {
   PIPELINE_STAGES,
   type AnimationClip,
   type PipelineRun,
-  type StageId,
 } from "../../lib/meshy/types";
 
 // ---------------------------------------------------------------------------
 // Shape
 // ---------------------------------------------------------------------------
+
+/**
+ * The stages a v1 run was billed for. No committed character has these any
+ * more, but a receipt records what was actually bought, so an older manifest
+ * keeps these keys instead of being restated in today's stages.
+ */
+export const LEGACY_V1_STAGES = [
+  "preview",
+  "refine",
+  "remesh",
+  "rig",
+  ...ANIMATION_CLIPS.map((clip) => `animate:${clip}` as const),
+] as const;
 
 /**
  * One pre-generated character (docs/ARCHITECTURE.md §2). `glbPath` is the
@@ -39,10 +51,10 @@ export interface GalleryEntry {
   clipPaths: Record<AnimationClip, string>;
   /** Real credits consumed, summed across stages (= sum of stageCredits). */
   creditTotal: number;
-  /** Active generation time: linear stages + the longest of the five parallel animate tasks. Queue waits excluded. */
+  /** Time spent generating: every stage's create-to-finish time, summed. (v1 entries count their five parallel animate tasks once, by the longest.) */
   generationSeconds: number;
-  /** Per-stage `consumed_credits` as reported by each Meshy task. */
-  stageCredits: Record<StageId, number>;
+  /** Per-stage `consumed_credits` as reported by each Meshy task. Keys are PIPELINE_STAGES or LEGACY_V1_STAGES, never a mix. */
+  stageCredits: Record<string, number>;
   /** Triangle count of the optimized rig mesh. */
   polyCount: number;
   /** URL path of the merged single-file game-ready GLB (US-10). Absent until `npm run pregen:gameready` runs. */
@@ -80,7 +92,14 @@ export function galleryEntryErrors(value: unknown): string[] {
   }
 
   errors.push(...recordErrors(entry.clipPaths, "clipPaths", ANIMATION_CLIPS, isNonEmptyString));
-  errors.push(...recordErrors(entry.stageCredits, "stageCredits", PIPELINE_STAGES, isNonNegativeNumber));
+  errors.push(
+    ...recordErrors(
+      entry.stageCredits,
+      "stageCredits",
+      receiptStages(entry.stageCredits),
+      isNonNegativeNumber,
+    ),
+  );
 
   if (entry.gameReadyPath !== undefined && !isNonEmptyString(entry.gameReadyPath)) {
     errors.push("gameReadyPath must be a non-empty string when present");
@@ -91,10 +110,7 @@ export function galleryEntryErrors(value: unknown): string[] {
 
   // Receipt invariant: the headline number is the sum of its breakdown.
   if (errors.length === 0) {
-    const sum = PIPELINE_STAGES.reduce(
-      (total, stage) => total + (entry.stageCredits as Record<StageId, number>)[stage],
-      0,
-    );
+    const sum = sumCredits(entry.stageCredits as Record<string, number>);
     if (sum !== entry.creditTotal) {
       errors.push(`creditTotal ${String(entry.creditTotal)} != sum of stageCredits ${String(sum)}`);
     }
@@ -124,13 +140,14 @@ export function assertValidManifest(value: unknown): asserts value is GalleryMan
 export interface Receipts {
   creditTotal: number;
   generationSeconds: number;
-  stageCredits: Record<StageId, number>;
+  stageCredits: Record<string, number>;
 }
 
 /**
- * Fold a succeeded run's per-stage records into gallery receipts. The five
- * animate tasks run as one parallel group, so active time counts the group
- * once — by its longest clip — not five times.
+ * Fold a succeeded run's per-stage records into gallery receipts. Stages run
+ * one after another, so the times simply add up. This is the price of the
+ * character that shipped: a mesh discarded along the way stays in the run's
+ * own `creditsSpent`, not here.
  */
 export function receiptsFromRun(run: PipelineRun): Receipts {
   const stageCredits = Object.fromEntries(
@@ -139,23 +156,20 @@ export function receiptsFromRun(run: PipelineRun): Receipts {
       if (credits === null) throw new Error(`stage ${stage} has no consumed_credits — run incomplete?`);
       return [stage, credits];
     }),
-  ) as Record<StageId, number>;
+  );
 
-  let linearSeconds = 0;
-  let longestClipSeconds = 0;
+  let seconds = 0;
   for (const stage of PIPELINE_STAGES) {
     const { startedAt, completedAt } = run.stages[stage];
     if (startedAt === null || completedAt === null) {
       throw new Error(`stage ${stage} has no timestamps — run incomplete?`);
     }
-    const seconds = (completedAt - startedAt) / 1000;
-    if (stage.startsWith("animate:")) longestClipSeconds = Math.max(longestClipSeconds, seconds);
-    else linearSeconds += seconds;
+    seconds += (completedAt - startedAt) / 1000;
   }
 
   return {
-    creditTotal: Object.values(stageCredits).reduce((sum, credits) => sum + credits, 0),
-    generationSeconds: Math.round(linearSeconds + longestClipSeconds),
+    creditTotal: sumCredits(stageCredits),
+    generationSeconds: Math.round(seconds),
     stageCredits,
   };
 }
@@ -238,6 +252,17 @@ export function orphanedCharacterDirs(galleryDir: string, manifest: GalleryManif
 }
 
 // ---------------------------------------------------------------------------
+
+function sumCredits(stageCredits: Record<string, number>): number {
+  return Object.values(stageCredits).reduce((sum, credits) => sum + credits, 0);
+}
+
+/** Which stage list a receipt has to match. Only v1 runs had a preview. */
+function receiptStages(stageCredits: unknown): readonly string[] {
+  return typeof stageCredits === "object" && stageCredits !== null && "preview" in stageCredits
+    ? LEGACY_V1_STAGES
+    : PIPELINE_STAGES;
+}
 
 function isNonEmptyString(value: unknown): boolean {
   return typeof value === "string" && value !== "";

@@ -3,8 +3,8 @@
 /**
  * US-04: the API call behind a stage, expanded inline under its rail row.
  * A build log, not a code-editor theme party: restrained mono, real paths,
- * real chained task ids from the run snapshot, one v1/v2 badge, a masked
- * key header, and a copyable curl. Data source is the descriptor map only —
+ * real chained task ids from the run snapshot, a masked key header, and a
+ * copyable curl. Data source is the descriptor map only —
  * the transport is never intercepted.
  */
 
@@ -48,21 +48,7 @@ export function ApiPanel({ run, stage }: { run: PipelineRun; stage: StageId }) {
       data-testid={`api-panel-${stage}`}
       className="flex flex-col gap-2 rounded-sm border border-border bg-background p-3 font-mono text-xs transition-[opacity,translate] duration-(--duration-normal) ease-(--ease-stage) starting:-translate-y-1 starting:opacity-0 motion-reduce:transition-none"
     >
-      <p className="flex flex-wrap items-baseline gap-2">
-        <span className="text-foreground">
-          {request.method} /api/meshy{request.path}
-        </span>
-        <span
-          data-testid={`api-version-${stage}`}
-          className={`rounded-sm border px-2 py-1 text-xs uppercase tracking-caps ${
-            request.version === "v2"
-              ? "border-accent text-accent"
-              : "border-border text-muted"
-          }`}
-        >
-          {request.version}
-        </span>
-      </p>
+      <p className="break-words text-foreground">POST /api/meshy{request.path}</p>
 
       <pre className="overflow-x-auto leading-relaxed text-muted">
         {JSON.stringify(request.body, null, 2)}
@@ -85,7 +71,6 @@ export function ApiPanel({ run, stage }: { run: PipelineRun; stage: StageId }) {
           {copied ? "copied." : ""}
         </span>
       </div>
-
     </div>
   );
 }

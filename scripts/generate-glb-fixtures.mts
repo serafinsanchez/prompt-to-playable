@@ -17,6 +17,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ANIMATION_CLIPS } from "../lib/meshy/types";
 import {
+  makeAnimateDoc,
   makeClipDoc,
   makeRigDoc,
   readFixtureGlb,
@@ -30,7 +31,9 @@ writeFileSync(join(OUT_DIR, "rig.glb"), await writeFixtureGlb(makeRigDoc({ junkA
 for (const [index, clip] of ANIMATION_CLIPS.entries()) {
   writeFileSync(join(OUT_DIR, `${clip}.glb`), await writeFixtureGlb(makeClipDoc(index * 10)));
 }
-console.log(`wrote ${String(ANIMATION_CLIPS.length + 1)} fixtures to ${OUT_DIR}`);
+// A live run's animate download: all five clips in one file.
+writeFileSync(join(OUT_DIR, "character.glb"), await writeFixtureGlb(makeAnimateDoc()));
+console.log(`wrote ${String(ANIMATION_CLIPS.length + 2)} fixtures to ${OUT_DIR}`);
 
 // --- Self-check: read the COMMITTED bytes back off disk and verify they're
 // not the silently-stripped shape the dual-module-instance bug produces. ---
@@ -69,6 +72,11 @@ async function checkFixture(filename: string): Promise<Uint8Array> {
 }
 
 await checkFixture("rig.glb");
+const character = await readFixtureGlb(await checkFixture("character.glb"));
+const characterClips = character.getRoot().listAnimations().length;
+if (characterClips !== ANIMATION_CLIPS.length) {
+  fail(`character.glb: ${String(characterClips)} animations, expected ${String(ANIMATION_CLIPS.length)}`);
+}
 const clipBytesByName = new Map<string, Uint8Array>();
 for (const clip of ANIMATION_CLIPS) {
   clipBytesByName.set(clip, await checkFixture(`${clip}.glb`));

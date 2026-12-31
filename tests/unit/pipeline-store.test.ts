@@ -17,16 +17,21 @@ import {
 import {
   ANIMATIONS_PATH,
   createMeshyClient,
-  REMESH_PATH,
+  RETEXTURE_PATH,
+  RIG_CHECK_PATH,
   RIGGING_PATH,
+  TASKS_PATH,
   TEXT_TO_3D_PATH,
 } from "../../lib/meshy/client";
 import { POLL_INTERVAL_MS } from "../../lib/meshy/pipeline";
 import { scaffoldPrompt } from "../../lib/meshy/prompt-craft";
 import { loadRun, saveRun, STORAGE_KEY, type StorageAdapter } from "../../lib/meshy/storage";
-import { MeshyApiError, type PipelineRun } from "../../lib/meshy/types";
+import { GATE_CREDITS, MeshyApiError, TOTAL_CREDITS, type PipelineRun } from "../../lib/meshy/types";
 import {
   animationSucceeded,
+  checkSucceeded,
+  created,
+  failed,
   makeFixtureTransport,
   rigSucceeded,
   succeeded,
@@ -98,26 +103,48 @@ async function drain(): Promise<void> {
   for (let i = 0; i < 10; i += 1) await Promise.resolve();
 }
 
-const ANIMATION_IDS = ["animate-0004", "animate-0005", "animate-0006", "animate-0007", "animate-0008"];
+/** One read route for every task, so polls answer in the order stages run. */
+const POLL = `GET ${TASKS_PATH}/:id`;
 
 /** Full happy-path table: every stage succeeds on its first poll. */
 function happyTable(): FixtureTable {
   return {
-    [`POST ${TEXT_TO_3D_PATH}`]: [
-      { body: { result: "preview-0001" } },
-      { body: { result: "refine-0002" } },
+    [`POST ${TEXT_TO_3D_PATH}`]: [{ body: created("mesh-0001") }],
+    [`POST ${RIG_CHECK_PATH}`]: [{ body: created("check-0002") }],
+    [`POST ${RETEXTURE_PATH}`]: [{ body: created("texture-0003") }],
+    [`POST ${RIGGING_PATH}`]: [{ body: created("rig-0004") }],
+    [`POST ${ANIMATIONS_PATH}`]: [{ body: created("animate-0005") }],
+    [POLL]: [
+      { body: succeeded("mesh-0001", 10) },
+      { body: checkSucceeded("check-0002") },
+      { body: succeeded("texture-0003", 10) },
+      { body: rigSucceeded("rig-0004", 5) },
+      { body: animationSucceeded("animate-0005", 15) },
     ],
-    [`GET ${TEXT_TO_3D_PATH}/:id`]: [
-      { body: succeeded("preview-0001", 20) },
-      { body: succeeded("refine-0002", 10) },
-    ],
-    [`POST ${REMESH_PATH}`]: [{ body: { result: "remesh-0003" } }],
-    [`GET ${REMESH_PATH}/:id`]: [{ body: succeeded("remesh-0003", 5) }],
-    [`POST ${RIGGING_PATH}`]: [{ body: { result: "rigging-0003" } }],
-    [`GET ${RIGGING_PATH}/:id`]: [{ body: rigSucceeded("rigging-0003", 5) }],
-    [`POST ${ANIMATIONS_PATH}`]: ANIMATION_IDS.map((id) => ({ body: { result: id } })),
-    [`GET ${ANIMATIONS_PATH}/:id`]: ANIMATION_IDS.map((id) => ({ body: animationSucceeded(id, 3) })),
   };
+}
+
+type Harness = ReturnType<typeof storeWith>;
+
+/** Start a run and advance until the mesh and its check are in and the gate holds. */
+async function driveToGate({ store, advance }: Harness): Promise<void> {
+  store.getState().setKey("msy_test_key");
+  store.getState().start("a bronze knight");
+  await drain(); // immediate tick creates the mesh
+  await advance(POLL_INTERVAL_MS); // mesh lands, check created
+  await advance(POLL_INTERVAL_MS); // check lands → gate
+  if (store.getState().run?.status !== "awaiting-review") {
+    throw new Error("seed never reached the gate");
+  }
+}
+
+/** Approve the gated mesh and advance until the run is terminal. */
+async function approveAndFinish({ store, advance }: Harness): Promise<void> {
+  store.getState().approveMesh();
+  await drain();
+  for (let i = 0; i < 10 && store.getState().run?.status === "running"; i += 1) {
+    await advance(POLL_INTERVAL_MS);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -160,7 +187,7 @@ describe("key handling", () => {
 // ---------------------------------------------------------------------------
 
 describe("start and tick flow", () => {
-  it("start registers a POLL_INTERVAL_MS ticker and the first tick creates preview", async () => {
+  it("start registers a POLL_INTERVAL_MS ticker and the first tick creates the mesh", async () => {
     const { store, calls, scheduler, advance } = storeWith(happyTable());
     store.getState().setKey("msy_test_key");
 
@@ -170,10 +197,10 @@ describe("start and tick flow", () => {
     expect(scheduler.intervalMs).toBe(POLL_INTERVAL_MS);
     expect(store.getState().ticking).toBe(true);
     expect(calls[0]?.key).toBe(`POST ${TEXT_TO_3D_PATH}`);
-    expect(store.getState().run?.stages.preview.taskId).toBe("preview-0001");
+    expect(store.getState().run?.stages.mesh.taskId).toBe("mesh-0001");
 
     await advance(POLL_INTERVAL_MS);
-    expect(store.getState().run?.stages.preview.status).toBe("succeeded");
+    expect(store.getState().run?.stages.mesh.status).toBe("succeeded");
   });
 
   it("scaffolds the prompt with character phrasing before it reaches Meshy", async () => {
@@ -183,8 +210,8 @@ describe("start and tick flow", () => {
     store.getState().start("  a basketball player  ");
     await drain();
 
-    const previewBody = calls[0]?.body as { prompt: string };
-    expect(previewBody.prompt).toBe(scaffoldPrompt("a basketball player"));
+    const meshBody = calls[0]?.body as { prompt: string };
+    expect(meshBody.prompt).toBe(scaffoldPrompt("a basketball player"));
     // The run snapshot carries the scaffolded prompt too — the API panel
     // shows exactly what was sent, never a prettied-up version.
     expect(store.getState().run?.prompt).toBe(scaffoldPrompt("a basketball player"));
@@ -209,38 +236,22 @@ describe("start and tick flow", () => {
     await drain();
 
     const afterStart = loadRun(runStorage);
-    expect(afterStart?.stages.preview.taskId).toBe("preview-0001");
+    expect(afterStart?.stages.mesh.taskId).toBe("mesh-0001");
 
     await advance(POLL_INTERVAL_MS);
     const afterPoll = loadRun(runStorage);
-    expect(afterPoll?.stages.preview.status).toBe("succeeded");
+    expect(afterPoll?.stages.mesh.status).toBe("succeeded");
     expect(JSON.stringify(runStorage.dump())).not.toContain("msy_secret_key");
   });
 
   it("runs the full graph to succeeded and cleans up the interval", async () => {
-    const { store, scheduler, advance } = storeWith(happyTable());
-    store.getState().setKey("msy_test_key");
+    const harness = storeWith(happyTable());
+    await driveToGate(harness);
+    await approveAndFinish(harness);
 
-    store.getState().start("a bronze knight");
-    await drain();
-    // Generous upper bound of ticks; the machine no-ops after terminal. The
-    // preview gate is approved as soon as it appears — this test is about the
-    // graph, the gate has its own describe.
-    for (let i = 0; i < 12; i += 1) {
-      const status = store.getState().run?.status;
-      if (status === "awaiting-review") {
-        store.getState().approvePreview();
-        await drain();
-      } else if (status === "running") {
-        await advance(POLL_INTERVAL_MS);
-      } else {
-        break;
-      }
-    }
-
-    const run = store.getState().run;
-    expect(run?.status).toBe("succeeded");
-    expect(run?.creditsSpent).toBe(55);
+    const { store, scheduler } = harness;
+    expect(store.getState().run?.status).toBe("succeeded");
+    expect(store.getState().run?.creditsSpent).toBe(TOTAL_CREDITS);
     expect(store.getState().ticking).toBe(false);
     expect(scheduler.callback).toBeNull();
     expect(scheduler.cleared).toBeGreaterThan(0);
@@ -248,83 +259,73 @@ describe("start and tick flow", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Preview gate
+// Mesh gate
 // ---------------------------------------------------------------------------
 
-describe("preview gate", () => {
-  /** Start a run and advance until the preview succeeds and the gate holds. */
-  async function driveToGate(harness: ReturnType<typeof storeWith>): Promise<void> {
-    harness.store.getState().setKey("msy_test_key");
-    harness.store.getState().start("a basketball player");
-    await drain();
-    await harness.advance(POLL_INTERVAL_MS); // preview succeeds → gate
-    if (harness.store.getState().run?.status !== "awaiting-review") {
-      throw new Error("seed never reached the gate");
-    }
-  }
-
+describe("mesh gate", () => {
   it("stops the ticker at the gate — no polls while the visitor decides", async () => {
     const harness = storeWith(happyTable());
     await driveToGate(harness);
 
     expect(harness.store.getState().ticking).toBe(false);
     expect(harness.scheduler.callback).toBeNull();
-    // Nothing beyond the preview create + poll ever left the store.
-    expect(harness.calls).toHaveLength(2);
+    expect(harness.store.getState().run?.creditsSpent).toBe(GATE_CREDITS);
+    // Nothing beyond the mesh and check creates + polls ever left the store.
+    expect(harness.calls).toHaveLength(4);
   });
 
-  it("approvePreview resumes ticking and the run completes", async () => {
+  it("approveMesh resumes ticking and creates the texture task off the mesh", async () => {
     const harness = storeWith(happyTable());
     await driveToGate(harness);
 
-    harness.store.getState().approvePreview();
+    harness.store.getState().approveMesh();
     await drain();
 
     expect(harness.store.getState().ticking).toBe(true);
-    for (let i = 0; i < 12 && harness.store.getState().run?.status === "running"; i += 1) {
-      await harness.advance(POLL_INTERVAL_MS);
-    }
-    expect(harness.store.getState().run?.status).toBe("succeeded");
-    expect(harness.store.getState().run?.creditsSpent).toBe(55);
+    expect(harness.calls.at(-1)).toMatchObject({
+      key: `POST ${RETEXTURE_PATH}`,
+      body: { input_task_id: "mesh-0001" },
+    });
   });
 
-  it("rerollPreview re-creates the preview and keeps the discarded spend counted", async () => {
+  it("a failed rig check still gates; approve is refused, re-roll buys a new mesh and check", async () => {
     const harness = storeWith({
       ...happyTable(),
-      [`POST ${TEXT_TO_3D_PATH}`]: [
-        { body: { result: "preview-0001" } },
-        { body: { result: "preview-0002" } },
-      ],
-      [`GET ${TEXT_TO_3D_PATH}/:id`]: [
-        { body: succeeded("preview-0001", 20) },
-        { body: succeeded("preview-0002", 20) },
+      [`POST ${TEXT_TO_3D_PATH}`]: [{ body: created("mesh-0001") }, { body: created("mesh-0006") }],
+      [`POST ${RIG_CHECK_PATH}`]: [{ body: created("check-0002") }, { body: created("check-0007") }],
+      [POLL]: [
+        { body: succeeded("mesh-0001", 10) },
+        { body: checkSucceeded("check-0002", { riggable: false, animatable: false }) },
+        { body: succeeded("mesh-0006", 10) },
+        { body: checkSucceeded("check-0007") },
       ],
     });
     await driveToGate(harness);
+    const { store, runStorage, advance } = harness;
 
-    harness.store.getState().rerollPreview();
-    await drain(); // immediate tick creates the second preview
+    expect(() => store.getState().approveMesh()).toThrow(/rig check/);
+    expect(store.getState().run?.status).toBe("awaiting-review");
 
-    expect(harness.store.getState().run?.stages.preview.taskId).toBe("preview-0002");
-    await harness.advance(POLL_INTERVAL_MS); // second preview succeeds → gate again
+    store.getState().rerollMesh();
+    await drain(); // immediate tick creates the second mesh
+    expect(store.getState().run?.stages.mesh.taskId).toBe("mesh-0006");
+    await advance(POLL_INTERVAL_MS);
+    await advance(POLL_INTERVAL_MS); // second check lands → gate again
 
-    const run = harness.store.getState().run;
+    const run = store.getState().run;
     expect(run?.status).toBe("awaiting-review");
-    expect(run?.creditsSpent).toBe(40); // both previews, honestly counted
-    expect(loadRun(harness.runStorage)?.creditsSpent).toBe(40); // persisted too
+    expect(run?.creditsSpent).toBe(2 * GATE_CREDITS); // both rounds, honestly counted
+    expect(loadRun(runStorage)?.creditsSpent).toBe(2 * GATE_CREDITS); // persisted too
   });
 
   it("hydrate restores an awaiting-review run without polling; approve resumes it", async () => {
     const seed = storeWith(happyTable());
     await driveToGate(seed);
-    const stored = seed.store.getState().run!;
 
     const harness = storeWith({
-      [`POST ${TEXT_TO_3D_PATH}`]: [{ body: { result: "refine-0002" } }],
-      [`GET ${TEXT_TO_3D_PATH}/:id`]: [{ body: succeeded("refine-0002", 10) }],
-      [`POST ${REMESH_PATH}`]: [{ body: { result: "remesh-0003" } }],
+      [`POST ${RETEXTURE_PATH}`]: [{ body: created("texture-0003") }],
     });
-    saveRun(harness.runStorage, stored);
+    saveRun(harness.runStorage, seed.store.getState().run!);
     harness.keyStorage.setItem(KEY_STORAGE_KEY, "msy_test_key");
 
     harness.store.getState().hydrate();
@@ -334,9 +335,9 @@ describe("preview gate", () => {
     expect(harness.store.getState().ticking).toBe(false);
     expect(harness.calls).toHaveLength(0);
 
-    harness.store.getState().approvePreview();
+    harness.store.getState().approveMesh();
     await drain();
-    expect(harness.store.getState().run?.stages.refine.taskId).toBe("refine-0002");
+    expect(harness.store.getState().run?.stages.texture.taskId).toBe("texture-0003");
   });
 
   it("refuses to start a new run while one awaits review, and gate actions no-op keyless", async () => {
@@ -345,11 +346,11 @@ describe("preview gate", () => {
     const callCount = harness.calls.length;
 
     harness.store.getState().start("another character");
-    expect(harness.calls).toHaveLength(callCount); // no new preview
+    expect(harness.calls).toHaveLength(callCount); // no new mesh
 
     harness.store.getState().clearKey();
-    harness.store.getState().approvePreview();
-    harness.store.getState().rerollPreview();
+    harness.store.getState().approveMesh();
+    harness.store.getState().rerollMesh();
     await drain();
     expect(harness.store.getState().run?.status).toBe("awaiting-review");
     expect(harness.calls).toHaveLength(callCount);
@@ -365,9 +366,9 @@ describe("proxy 401", () => {
     const { store, scheduler, advance } = storeWith({
       [`POST ${TEXT_TO_3D_PATH}`]: [
         { error: new MeshyApiError(401, null, "invalid api key") },
-        { body: { result: "preview-0001" } },
+        { body: created("mesh-0001") },
       ],
-      [`GET ${TEXT_TO_3D_PATH}/:id`]: [{ body: task("preview-0001", "IN_PROGRESS", { progress: 10 }) }],
+      [POLL]: [{ body: task("mesh-0001", "IN_PROGRESS", { progress: 10 }) }],
     });
     store.getState().setKey("msy_bad_key");
 
@@ -383,9 +384,9 @@ describe("proxy 401", () => {
     await drain();
     expect(store.getState().keyError).toBeNull();
     expect(store.getState().ticking).toBe(true);
-    expect(store.getState().run?.stages.preview.taskId).toBe("preview-0001");
+    expect(store.getState().run?.stages.mesh.taskId).toBe("mesh-0001");
     await advance(POLL_INTERVAL_MS);
-    expect(store.getState().run?.stages.preview.progress).toBe(10);
+    expect(store.getState().run?.stages.mesh.progress).toBe(10);
   });
 });
 
@@ -394,23 +395,16 @@ describe("proxy 401", () => {
 // ---------------------------------------------------------------------------
 
 describe("resume from storage", () => {
-  /** Drive a real machine to mid-refine, exactly as storage would hold it. */
+  /** Drive a real machine to mid-texture, exactly as storage would hold it. */
   async function makeMidFlight(): Promise<PipelineRun> {
-    const seed = storeWith({
-      [`POST ${TEXT_TO_3D_PATH}`]: [
-        { body: { result: "preview-0001" } },
-        { body: { result: "refine-0002" } },
-      ],
-      [`GET ${TEXT_TO_3D_PATH}/:id`]: [{ body: succeeded("preview-0001", 20) }],
-    });
-    seed.store.getState().setKey("msy_test_key");
-    seed.store.getState().start("a bronze knight");
-    await drain();
-    await seed.advance(POLL_INTERVAL_MS); // preview succeeds → gate
-    seed.store.getState().approvePreview(); // wave it through
-    await drain(); // immediate tick creates refine
+    const seed = storeWith(happyTable());
+    await driveToGate(seed);
+    seed.store.getState().approveMesh();
+    await drain(); // immediate tick creates texture
     const run = seed.store.getState().run;
-    if (run?.stages.refine.taskId !== "refine-0002") throw new Error("seed did not reach mid-refine");
+    if (run?.stages.texture.taskId !== "texture-0003") {
+      throw new Error("seed did not reach mid-texture");
+    }
     return run;
   }
 
@@ -418,8 +412,8 @@ describe("resume from storage", () => {
     const stored = await makeMidFlight();
 
     const { store, runStorage, keyStorage, scheduler, calls, advance, setNow } = storeWith({
-      [`GET ${TEXT_TO_3D_PATH}/:id`]: [{ body: succeeded("refine-0002", 10) }],
-      [`POST ${REMESH_PATH}`]: [{ body: { result: "remesh-0003" } }],
+      [POLL]: [{ body: succeeded("texture-0003", 10) }],
+      [`POST ${RIGGING_PATH}`]: [{ body: created("rig-0004") }],
     });
     saveRun(runStorage, stored);
     keyStorage.setItem(KEY_STORAGE_KEY, "msy_test_key");
@@ -432,15 +426,15 @@ describe("resume from storage", () => {
     expect(run?.status).toBe("running");
     // Machine timestamps survive the remount — elapsed stays truthful.
     expect(run?.startedAt).toBe(stored.startedAt);
-    expect(run?.stages.preview.taskId).toBe("preview-0001");
-    expect(run?.stages.refine.taskId).toBe("refine-0002");
+    expect(run?.stages.mesh.taskId).toBe("mesh-0001");
+    expect(run?.stages.texture.taskId).toBe("texture-0003");
     expect(scheduler.intervalMs).toBe(POLL_INTERVAL_MS);
 
-    // Polling continues against the stored refine task id — no re-create.
+    // Polling continues against the stored texture task id — no re-create.
     await advance(POLL_INTERVAL_MS);
-    expect(calls.some((c) => c.key === `GET ${TEXT_TO_3D_PATH}/:id`)).toBe(true);
-    expect(calls.every((c) => c.key !== `POST ${TEXT_TO_3D_PATH}`)).toBe(true);
-    expect(store.getState().run?.stages.refine.status).toBe("succeeded");
+    expect(calls.some((c) => c.key === POLL)).toBe(true);
+    expect(calls.every((c) => c.key !== `POST ${RETEXTURE_PATH}`)).toBe(true);
+    expect(store.getState().run?.stages.texture.status).toBe("succeeded");
   });
 
   it("hydrate without a key never polls — a new tab must not manufacture 'Key rejected'", async () => {
@@ -466,8 +460,8 @@ describe("resume from storage", () => {
     const stored = await makeMidFlight();
 
     const { store, runStorage, scheduler, advance, calls, setNow } = storeWith({
-      [`GET ${TEXT_TO_3D_PATH}/:id`]: [{ body: succeeded("refine-0002", 10) }],
-      [`POST ${REMESH_PATH}`]: [{ body: { result: "remesh-0003" } }],
+      [POLL]: [{ body: succeeded("texture-0003", 10) }],
+      [`POST ${RIGGING_PATH}`]: [{ body: created("rig-0004") }],
     });
     saveRun(runStorage, stored);
     setNow(10 * POLL_INTERVAL_MS); // past the stored run's nextPollAt
@@ -480,7 +474,7 @@ describe("resume from storage", () => {
     expect(store.getState().ticking).toBe(true);
     expect(scheduler.intervalMs).toBe(POLL_INTERVAL_MS);
     await advance(POLL_INTERVAL_MS);
-    expect(calls.some((c) => c.key === `GET ${TEXT_TO_3D_PATH}/:id`)).toBe(true);
+    expect(calls.some((c) => c.key === POLL)).toBe(true);
     expect(store.getState().keyError).toBeNull();
   });
 
@@ -502,7 +496,7 @@ describe("resume from storage", () => {
   it("hydrate is idempotent across strict-mode remounts", async () => {
     const stored = await makeMidFlight();
     const { store, runStorage, keyStorage, scheduler } = storeWith({
-      [`GET ${TEXT_TO_3D_PATH}/:id`]: [{ body: task("refine-0002", "IN_PROGRESS", { progress: 55 }) }],
+      [POLL]: [{ body: task("texture-0003", "IN_PROGRESS", { progress: 55 }) }],
     });
     saveRun(runStorage, stored);
     keyStorage.setItem(KEY_STORAGE_KEY, "msy_test_key");
@@ -524,37 +518,28 @@ describe("resume from storage", () => {
 // ---------------------------------------------------------------------------
 
 describe("retry", () => {
-  /** Table that fails at rig; retry fixtures re-create rig and finish the run. */
+  /** Fails at rig; the retry re-creates rig and finishes the run. */
   function rigFailsThenRecovers(): FixtureTable {
     return {
       ...happyTable(),
-      [`POST ${RIGGING_PATH}`]: [
-        { body: { result: "rigging-0003" } },
-        { body: { result: "rigging-0004" } },
-      ],
-      [`GET ${RIGGING_PATH}/:id`]: [
-        { body: task("rigging-0003", "FAILED", { consumed_credits: 0, task_error: { message: "422 Pose estimation failed" } }) },
-        { body: rigSucceeded("rigging-0004", 5) },
+      [`POST ${RIGGING_PATH}`]: [{ body: created("rig-0004") }, { body: created("rig-0006") }],
+      [POLL]: [
+        { body: succeeded("mesh-0001", 10) },
+        { body: checkSucceeded("check-0002") },
+        { body: succeeded("texture-0003", 10) },
+        { body: failed("rig-0004", "Pose estimation failed", "model_not_riggable") },
+        { body: rigSucceeded("rig-0006", 5) },
+        { body: animationSucceeded("animate-0005", 15) },
       ],
     };
   }
 
-  async function driveToFailedRig(harness: ReturnType<typeof storeWith>): Promise<void> {
-    harness.store.getState().setKey("msy_test_key");
-    harness.store.getState().start("an amorphous blob");
-    await drain();
-    for (let i = 0; i < 10; i += 1) {
-      const status = harness.store.getState().run?.status;
-      if (status === "awaiting-review") {
-        harness.store.getState().approvePreview();
-        await drain();
-      } else if (status === "running") {
-        await harness.advance(POLL_INTERVAL_MS);
-      } else {
-        break;
-      }
+  async function driveToFailedRig(harness: Harness): Promise<void> {
+    await driveToGate(harness);
+    await approveAndFinish(harness);
+    if (harness.store.getState().run?.stages.rig.status !== "failed") {
+      throw new Error("seed did not fail at rig");
     }
-    if (harness.store.getState().run?.status !== "failed") throw new Error("seed did not fail at rig");
   }
 
   it("revives the failed run, re-creates only the failed stage, and finishes", async () => {
@@ -562,9 +547,7 @@ describe("retry", () => {
     await driveToFailedRig(harness);
     const { store, calls, advance } = harness;
     expect(store.getState().ticking).toBe(false);
-    const upstreamCreates = calls.filter(
-      (c) => c.key === `POST ${TEXT_TO_3D_PATH}` || c.key === `POST ${REMESH_PATH}`,
-    ).length;
+    const callCount = calls.length;
 
     store.getState().retry();
     // The revived snapshot lands synchronously — the rail flips before any poll.
@@ -573,19 +556,16 @@ describe("retry", () => {
     expect(store.getState().ticking).toBe(true);
     await drain(); // immediate first tick re-creates the rig task
 
-    const rigCreates = calls.filter((c) => c.key === `POST ${RIGGING_PATH}`);
-    expect(rigCreates).toHaveLength(2);
-    expect(JSON.stringify(rigCreates[1]!.body)).toContain('"input_task_id":"remesh-0003"');
-    // No upstream stage was re-created — retry re-spends only the rig.
-    expect(
-      calls.filter((c) => c.key === `POST ${TEXT_TO_3D_PATH}` || c.key === `POST ${REMESH_PATH}`),
-    ).toHaveLength(upstreamCreates);
-
     for (let i = 0; i < 6 && store.getState().run?.status === "running"; i += 1) {
       await advance(POLL_INTERVAL_MS);
     }
     expect(store.getState().run?.status).toBe("succeeded");
-    expect(store.getState().run?.creditsSpent).toBe(55);
+    expect(store.getState().run?.creditsSpent).toBe(TOTAL_CREDITS);
+
+    // No upstream stage was re-created — the retry chains off the kept texture.
+    const creates = calls.slice(callCount).filter((c) => c.key.startsWith("POST "));
+    expect(creates.map((c) => c.key)).toEqual([`POST ${RIGGING_PATH}`, `POST ${ANIMATIONS_PATH}`]);
+    expect(creates[0]?.body).toMatchObject({ input_task_id: "texture-0003" });
   });
 
   it("persists the revived run so a refresh resumes the retry, not the failure", async () => {

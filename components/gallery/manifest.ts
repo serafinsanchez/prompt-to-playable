@@ -115,7 +115,7 @@ export function galleryDownloadPlan(entry: GalleryEntry): DownloadEntry[] {
   return plan;
 }
 
-/** "55 credits. About 7 minutes." — numbers are copy (DESIGN.md voice). */
+/** "41 credits. About 3 minutes." — numbers are copy (DESIGN.md voice). */
 export function formatReceipt(entry: GalleryEntry): string {
   const credits = `${entry.creditTotal} credit${entry.creditTotal === 1 ? "" : "s"}`;
   if (entry.generationSeconds < 60) {

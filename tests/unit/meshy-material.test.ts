@@ -1,18 +1,17 @@
 /**
- * Meshy rig GLBs ship a viewer hack: emissiveTexture = baseColorTexture with
- * emissiveFactor [1,1,1], so characters glow their own paint and can never
- * render black. Under stage lights that addition blows delit (meshy-6,
- * remove_lighting) basecolors out to pure white. Rigging also drops the
- * metallic-roughness map, leaving glTF defaults (metalness 1, roughness 1)
- * that no analytic light can shade. normalizeMeshyMaterials() undoes both
- * at load — verified live against the knight A/B (docs/verification/
- * 2026-08-04-param-ab-report.md).
+ * Meshy rig GLBs are dressed for a web viewer: they glow their own basecolor
+ * and double their highlights, which blows out under stage lights. A
+ * rig made without PBR maps also lacks metallic-roughness, leaving glTF defaults
+ * (metalness 1, roughness 1). normalizeMeshyMaterials() undoes all of it at
+ * load, and defers to the map on a rig that has one.
  */
 
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 
 import {
+  lightMappedMetals,
+  MAPPED_ENVIRONMENT_INTENSITY,
   MESHY_ROUGHNESS_MAX,
   MESHY_ROUGHNESS_MIN,
   normalizeMeshyMaterials,
@@ -94,5 +93,25 @@ describe("normalizeMeshyMaterials", () => {
     expect(first).toBe(2); // basic material skipped, standard ones touched
     expect(again).toBe(2); // second pass finds the same materials, changes nothing
     expect((mesh.material as THREE.MeshStandardMaterial).emissiveIntensity).toBe(0);
+  });
+});
+
+describe("lightMappedMetals", () => {
+  it("lights only materials with a real metal map, and lets go of the shared texture", () => {
+    const root = new THREE.Group();
+    const [mapped, unmapped] = [meshyLikeMesh(), meshyLikeMesh()];
+    const steel = mapped.material as THREE.MeshStandardMaterial;
+    steel.metalnessMap = new THREE.Texture();
+    root.add(mapped, unmapped);
+    const environment = new THREE.Texture();
+
+    const undo = lightMappedMetals(root, environment);
+    expect(steel.envMap).toBe(environment);
+    expect(steel.envMapIntensity).toBe(MAPPED_ENVIRONMENT_INTENSITY);
+    // Unmapped rigs keep the scene's own, dimmer level.
+    expect((unmapped.material as THREE.MeshStandardMaterial).envMap).toBeNull();
+
+    undo();
+    expect(steel.envMap).toBeNull();
   });
 });

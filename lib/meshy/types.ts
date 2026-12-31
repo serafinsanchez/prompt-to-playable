@@ -1,9 +1,9 @@
 /**
  * Shared types for the Meshy client and character pipeline.
  *
- * API behavior source of truth: ../claude-code-resources/MESHY_CLAUDE.md
- * (facts copied, never imported). Text to 3D is v2; every other endpoint v1.
- * Isomorphic: no window/process access anywhere in lib/meshy/.
+ * API behavior source of truth: https://docs.meshy.ai (API v2). Every endpoint
+ * this app calls is v2: v1 and the two-step preview/refine flow shut down on
+ * 2027-03-15. Isomorphic: no window/process access anywhere in lib/meshy/.
  */
 
 // ---------------------------------------------------------------------------
@@ -21,47 +21,56 @@ export const TASK_STATUSES = [
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
 export interface MeshyTaskError {
+  /** Stable, documented identifier — branch on this, never on the message. */
+  code?: string | null;
+  message: string;
+  doc_url?: string | null;
+}
+
+export type RigAnimationType = "biped" | "quadruped" | "other";
+
+/** One reason a mesh can't be rigged. Meshy may add codes; unknown ones keep their message. */
+export interface RigCheckReason {
+  code: string;
   message: string;
 }
 
-/**
- * Rigging and Animation tasks nest their outputs under `result` instead of
- * `model_urls` (validated live in TASK-05 against docs.meshy.ai).
- */
-export interface MeshyTaskResult {
-  rigged_character_glb_url?: string;
-  rigged_character_fbx_url?: string;
-  animation_glb_url?: string;
-  animation_fbx_url?: string;
-  basic_animations?: Partial<
-    Record<
-      | "walking_glb_url"
-      | "walking_fbx_url"
-      | "walking_armature_glb_url"
-      | "running_glb_url"
-      | "running_fbx_url"
-      | "running_armature_glb_url",
-      string
-    >
-  >;
+/** Output of a Rigging Check task. */
+export interface RigCheck {
+  riggable: boolean;
+  animatable: boolean;
+  animation_type: RigAnimationType;
+  reasons: RigCheckReason[];
 }
 
-/** Mirror of Meshy's async task object — the subset the pipeline reads. */
+/**
+ * v2 puts every task family's results under `output`; which keys are present
+ * depends on the task type. Missing values are `null`, and Meshy asks clients
+ * to ignore fields they don't know.
+ */
+export interface MeshyTaskOutput extends Partial<RigCheck> {
+  /** Text to 3D and Retexture. */
+  model_urls?: Partial<Record<"glb" | "fbx" | "obj" | "usdz" | "stl", string | null>> | null;
+  thumbnail_url?: string | null;
+  /** Rigging. */
+  rigged_character_glb_url?: string | null;
+  /** Animation: with `action_ids`, one file holding one clip per action. */
+  animation_glb_url?: string | null;
+}
+
+/** Mirror of Meshy's v2 task object — the subset the pipeline reads. */
 export interface MeshyTask {
   id: string;
   status: TaskStatus;
   /** 0–100 */
   progress: number;
-  /** Queue depth ahead of a PENDING task — the stage rail surfaces it when present. */
-  preceding_tasks?: number;
+  /** Queue position of a PENDING task: 1 is next, 0 once it has left the queue. */
+  preceding_tasks?: number | null;
   /** 0 on FAILED tasks — Meshy auto-refunds. */
-  consumed_credits?: number;
-  model_urls?: Partial<Record<"glb" | "fbx" | "obj" | "usdz" | "stl", string>>;
-  /** Present on rigging/animation retrieves; text-to-3d uses model_urls. */
-  result?: MeshyTaskResult;
-  texture_urls?: Array<Record<string, string>>;
-  thumbnail_url?: string;
-  task_error?: MeshyTaskError;
+  consumed_credits?: number | null;
+  task_error?: MeshyTaskError | null;
+  /** null until the task produces something. */
+  output?: MeshyTaskOutput | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -72,32 +81,29 @@ export const ANIMATION_CLIPS = ["idle", "walk", "run", "jump", "emote"] as const
 
 export type AnimationClip = (typeof ANIMATION_CLIPS)[number];
 
-export type StageId = "preview" | "refine" | "remesh" | "rig" | `animate:${AnimationClip}`;
+/**
+ * mesh → check → texture → rig → animate. The order puts the 1-credit rig
+ * check before texturing, so a mesh that can't be rigged costs 11 credits to
+ * discover instead of 21. The five clips are ONE animate task (`action_ids`).
+ */
+export const PIPELINE_STAGES = ["mesh", "check", "texture", "rig", "animate"] as const;
 
-/** Execution order. The five animate stages run as one parallel group after rig. */
-export const PIPELINE_STAGES: readonly StageId[] = [
-  "preview",
-  "refine",
-  "remesh",
-  "rig",
-  ...ANIMATION_CLIPS.map((clip): StageId => `animate:${clip}`),
-];
+export type StageId = (typeof PIPELINE_STAGES)[number];
 
-/** Expected credit cost per stage (docs/ARCHITECTURE.md §4) — 55 total. */
+/** Published credit price per stage — 41 total. */
 export const STAGE_CREDITS: Record<StageId, number> = {
-  preview: 20,
-  refine: 10,
-  remesh: 5,
+  mesh: 10,
+  check: 1,
+  texture: 10,
   rig: 5,
-  "animate:idle": 3,
-  "animate:walk": 3,
-  "animate:run": 3,
-  "animate:jump": 3,
-  "animate:emote": 3,
+  animate: 3 * ANIMATION_CLIPS.length,
 };
 
-/** Remesh target passed to createRemeshTask — spike-validated: 30k tris rigs first-try; refine's ~583k gets a 400 (ARCHITECTURE.md trade-off log 2026-08-03). */
-export const REMESH_TARGET_POLYCOUNT = 30_000;
+/** What a whole character costs. */
+export const TOTAL_CREDITS = PIPELINE_STAGES.reduce((sum, stage) => sum + STAGE_CREDITS[stage], 0);
+
+/** Spent by the time the visitor sees the mesh gate — also the price of a re-roll. */
+export const GATE_CREDITS = STAGE_CREDITS.mesh + STAGE_CREDITS.check;
 
 export type StageStatus = "pending" | "running" | "succeeded" | "failed";
 
@@ -107,35 +113,37 @@ export interface StageState {
   taskId: string | null;
   /** 0–100, mirrored from the Meshy task. */
   progress: number;
-  /** Queue depth while PENDING (Meshy's preceding_tasks); null once moving or absent. */
+  /** Queue position while PENDING (Meshy's preceding_tasks, 1 = next); null once moving or absent. */
   precedingTasks: number | null;
   /** Actual credits consumed, captured on the terminal status. */
   creditCost: number | null;
   modelUrl: string | null;
-  /**
-   * Meshy's pre-rendered preview PNG (raw signed URL, like modelUrl).
-   * Optional: snapshots persisted before this field exist without it —
-   * readers treat absent as null and fall back to a GLB snapshot.
-   */
-  thumbnailUrl?: string | null;
+  /** Meshy's pre-rendered preview PNG (raw signed URL); null falls back to a GLB snapshot. */
+  thumbnailUrl: string | null;
   /** Clock timestamps (ms) — captured via the injected clock, never Date.now(). */
   startedAt: number | null;
   completedAt: number | null;
-  /** Meshy's task_error.message, verbatim, when the stage failed. */
+  /**
+   * Why the stage failed, in Meshy's words: task_error, or the refusal of a
+   * create. A rig check that says no without a reason gets our own line.
+   */
   error: string | null;
+  /** Meshy's error code for the same failure — what failure copy branches on. */
+  errorCode: string | null;
+  /** The verdict, on a succeeded `check` stage; null everywhere else. */
+  rigCheck: RigCheck | null;
   /**
    * OUR give-up prose when the machine stopped polling (poll-failure cap) —
-   * never Meshy's words, never rendered as if it were. Optional: snapshots
-   * persisted before this field exist without it. The task itself may still
+   * never Meshy's words, never rendered as if it were. The task itself may still
    * be alive at Meshy, so retry re-polls instead of re-spending.
    */
-  haltReason?: string | null;
+  haltReason: string | null;
 }
 
 /**
- * "awaiting-review" is the preview gate (gated machines only): preview
- * succeeded and the machine paused for the visitor to approve or re-roll
- * before the remaining ~35 credits are spent. Node runners never see it.
+ * "awaiting-review" is the mesh gate (gated machines only): the mesh and its
+ * rig check are in, and the machine paused for the visitor to approve or
+ * re-roll before the other 30 credits are spent. Node runners never see it.
  */
 export type PipelineStatus = "idle" | "running" | "awaiting-review" | "succeeded" | "failed";
 
@@ -151,21 +159,20 @@ export interface PipelineRun {
   completedAt: number | null;
   /** Sum of creditCost across terminal stages (failed stages auto-refund to 0). */
   creditsSpent: number;
-  /** True while Meshy reports NoMoreConcurrentTasks — "queue full, waiting". */
+  /** True while Meshy reports pending_task_limit_reached — "queue full, waiting". */
   waitingForQueue: boolean;
-  /** Current RateLimitExceeded back-off, doubling per consecutive hit; null when healthy. */
+  /** Current rate_limit_exceeded back-off; null when healthy. */
   rateLimitBackoffMs: number | null;
   /** Next tick at or after this clock time actually polls; earlier ticks no-op. */
   nextPollAt: number | null;
   /**
-   * True once the visitor approved the preview at the gate; the gate never
-   * re-fires. Optional: pre-gate snapshots (and Node runs) exist without it.
+   * True once the visitor approved the mesh at the gate; the gate never
+   * re-fires. Absent on Node runs, which have no gate.
    */
-  previewApproved?: boolean;
+  meshApproved?: boolean;
   /**
-   * Credits consumed by re-rolled previews whose stages were reset. Folded
-   * into creditsSpent so the total never understates real spend. Optional:
-   * pre-gate snapshots exist without it.
+   * Credits consumed by re-rolled meshes whose stages were reset. Folded
+   * into creditsSpent so the total never understates real spend.
    */
   discardedCredits?: number;
 }
@@ -186,18 +193,22 @@ export class MeshyApiError extends Error {
   }
 }
 
-/** 429: too many requests per second — back off the send rate and retry. */
+/** 429 `rate_limit_exceeded`: too many requests per second — back off and retry. */
 export class RateLimitExceededError extends MeshyApiError {
-  constructor(message: string) {
-    super(429, "RateLimitExceeded", message);
+  /** Meshy's `Retry-After`, in ms; null when the response carried none. */
+  readonly retryAfterMs: number | null;
+
+  constructor(message: string, retryAfterMs: number | null = null) {
+    super(429, "rate_limit_exceeded", message);
     this.name = "RateLimitExceededError";
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
-/** 429: account queue is full — keep polling at normal cadence until a slot frees. */
-export class NoMoreConcurrentTasksError extends MeshyApiError {
-  constructor(message: string) {
-    super(429, "NoMoreConcurrentTasks", message);
-    this.name = "NoMoreConcurrentTasksError";
+/** 429 `pending_task_limit_reached`: the account's task slots are full — keep polling until one frees. */
+export class TaskLimitReachedError extends MeshyApiError {
+  constructor(message: string, code = "pending_task_limit_reached") {
+    super(429, code, message);
+    this.name = "TaskLimitReachedError";
   }
 }

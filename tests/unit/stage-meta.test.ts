@@ -1,34 +1,51 @@
 /**
  * Pure presentation logic for stage rows (US-03b). The machine's StageState
  * maps to exactly one visual kind; copy rules follow DESIGN.md voice (numbers
- * are copy, mono) and the architecture review's advisories: precedingTasks 0
- * is NOT "queued behind 0 tasks", and account-cap waiting (waitingForQueue)
+ * are copy, mono) and the architecture review's advisories: a queue position is
+ * a position, not a count of tasks ahead, and account-cap waiting (waitingForQueue)
  * is a run-level concern that never leaks into per-stage meta.
  */
 
 import { describe, expect, it } from "vitest";
 
 import { createEmptyRun } from "../../lib/meshy/pipeline";
-import type { PipelineRun, StageId, StageState } from "../../lib/meshy/types";
+import { STAGE_CREDITS } from "../../lib/meshy/types";
+import type { PipelineRun, RigCheck, StageId, StageState } from "../../lib/meshy/types";
 import {
   backpressure,
   failureCopy,
   rowPresentation,
-  stageDisplayName,
 } from "../../components/pipeline/stage-meta";
+
+const BIPED: RigCheck = {
+  riggable: true,
+  animatable: true,
+  animation_type: "biped",
+  reasons: [],
+};
+const BLOB: RigCheck = {
+  riggable: false,
+  animatable: false,
+  animation_type: "other",
+  reasons: [{ code: "no_limbs", message: "No limbs found." }],
+};
 
 function state(overrides: Partial<StageState> = {}): StageState {
   return {
-    stage: "preview",
+    stage: "mesh",
     status: "pending",
     taskId: null,
     progress: 0,
     precedingTasks: null,
     creditCost: null,
     modelUrl: null,
+    thumbnailUrl: null,
     startedAt: null,
     completedAt: null,
     error: null,
+    errorCode: null,
+    rigCheck: null,
+    haltReason: null,
     ...overrides,
   };
 }
@@ -46,7 +63,7 @@ function runWith(
       status: "succeeded",
       taskId: `${stage}-000${String(index + 1)}`,
       progress: 100,
-      creditCost: 5,
+      creditCost: STAGE_CREDITS[stage],
       startedAt: 0,
       completedAt: 1000,
     });
@@ -56,18 +73,6 @@ function runWith(
   }
   return { ...run, ...overrides };
 }
-
-describe("stageDisplayName", () => {
-  it("uses the plain stage id for linear stages", () => {
-    expect(stageDisplayName("preview")).toBe("preview");
-    expect(stageDisplayName("rig")).toBe("rig");
-  });
-
-  it("strips the group prefix for animate stages — the group header owns it", () => {
-    expect(stageDisplayName("animate:idle")).toBe("idle");
-    expect(stageDisplayName("animate:emote")).toBe("emote");
-  });
-});
 
 describe("rowPresentation", () => {
   it("pending: dim row, no meta text", () => {
@@ -82,27 +87,13 @@ describe("rowPresentation", () => {
     expect(row.meta).toBe("42%");
   });
 
-  it("running but PENDING behind a queue: honest queue copy instead of a dead ring", () => {
-    const row = rowPresentation(
-      state({ status: "running", progress: 0, precedingTasks: 477 }),
-    );
-    expect(row.kind).toBe("queued");
-    expect(row.meta).toBe("queued behind 477 tasks");
-  });
-
-  it("a queue depth of 1 reads singular", () => {
-    const row = rowPresentation(
-      state({ status: "running", progress: 0, precedingTasks: 1 }),
-    );
-    expect(row.meta).toBe("queued behind 1 task");
-  });
-
-  it("a queue depth of exactly 0 is NOT queue copy — it renders as a normal running row", () => {
-    const row = rowPresentation(
-      state({ status: "running", progress: 0, precedingTasks: 0 }),
-    );
-    expect(row.kind).toBe("running");
-    expect(row.meta).toBe("0%");
+  it("running but PENDING in Meshy's queue: a position, never a count of tasks ahead", () => {
+    const at = (precedingTasks: number | null) =>
+      rowPresentation(state({ status: "running", progress: 0, precedingTasks }));
+    expect(at(477)).toEqual({ kind: "queued", meta: "#477 in queue" });
+    expect(at(1)).toEqual({ kind: "queued", meta: "next in queue" });
+    // null is a task that has left the queue: the ring takes over at 0%.
+    expect(at(null)).toEqual({ kind: "running", meta: "0%" });
   });
 
   it("progress kills stale queue copy even if precedingTasks lingers in the snapshot", () => {
@@ -134,6 +125,26 @@ describe("rowPresentation", () => {
     expect(row.meta).toBe("0c · 0:04");
   });
 
+  it("the check row leads with its verdict, and a no is not a green tick", () => {
+    const checked = (rigCheck: RigCheck) =>
+      rowPresentation(
+        state({
+          stage: "check",
+          status: "succeeded",
+          creditCost: 1,
+          startedAt: 0,
+          completedAt: 8_000,
+          rigCheck,
+        }),
+      );
+    expect(checked(BIPED)).toEqual({ kind: "succeeded", meta: "riggable · 1c · 0:08" });
+    expect(checked(BLOB)).toEqual({ kind: "refused", meta: "can't rig · 1c · 0:08" });
+    expect(checked({ ...BIPED, animation_type: "quadruped" })).toEqual({
+      kind: "refused",
+      meta: "not a biped · 1c · 0:08",
+    });
+  });
+
   it("failed: failed kind; the verbatim error is surfaced separately, not in meta", () => {
     const row = rowPresentation(
       state({ status: "failed", error: "Pose estimation failed", creditCost: 0 }),
@@ -145,146 +156,178 @@ describe("rowPresentation", () => {
 
 describe("backpressure (US-06: run-level 429s land on the active row)", () => {
   it("returns null while the run is healthy or terminal", () => {
-    expect(backpressure(runWith([], {}, { preview: { status: "running", taskId: "preview-0001" } }))).toBeNull();
-    expect(backpressure(runWith([], { status: "failed" }))).toBeNull();
+    expect(
+      backpressure(runWith([], {}, { mesh: { status: "running", taskId: "mesh-0001" } })),
+    ).toBeNull();
     expect(
       backpressure(runWith([], { status: "failed", rateLimitBackoffMs: 8000 })),
     ).toBeNull();
   });
 
-  it("RateLimitExceeded: the active row backs off with mono seconds", () => {
+  it("rate limit: the active row backs off with mono seconds", () => {
     const run = runWith(
-      ["preview"],
+      ["mesh", "check"],
       { rateLimitBackoffMs: 16_000 },
-      { refine: { status: "running", taskId: "refine-0002" } },
+      { texture: { status: "running", taskId: "texture-0003" } },
     );
     expect(backpressure(run)).toEqual({
-      stage: "refine",
+      stage: "texture",
       presentation: { kind: "backoff", meta: "backing off · 16s" },
     });
   });
 
   it("backoff also lands on a not-yet-created stage (throttled create)", () => {
-    const run = runWith(["preview", "refine"], { rateLimitBackoffMs: 8000 });
-    expect(backpressure(run)?.stage).toBe("remesh");
+    const run = runWith(["mesh"], { rateLimitBackoffMs: 8000 });
+    expect(backpressure(run)?.stage).toBe("check");
     expect(backpressure(run)?.presentation.meta).toBe("backing off · 8s");
   });
 
-  it("NoMoreConcurrentTasks: the blocked (uncreated) stage reads queue full — waiting", () => {
-    const run = runWith(["preview", "refine", "remesh"], { waitingForQueue: true });
+  it("task limit: the blocked (uncreated) stage reads queue full — waiting", () => {
+    const run = runWith(["mesh", "check", "texture"], { waitingForQueue: true });
     expect(backpressure(run)).toEqual({
       stage: "rig",
       presentation: { kind: "queue-full", meta: "queue full — waiting" },
     });
   });
 
-  it("queue-full lands on the first uncreated animate clip mid-group", () => {
-    const run = runWith(
-      ["preview", "refine", "remesh", "rig", "animate:idle"],
-      { waitingForQueue: true },
-      { "animate:walk": { status: "running", taskId: "animate-0005" } },
-    );
-    expect(backpressure(run)?.stage).toBe("animate:run");
-  });
-
   it("backoff wins when both flags are set — it is the stricter state", () => {
-    const run = runWith(["preview"], { waitingForQueue: true, rateLimitBackoffMs: 8000 });
+    const run = runWith(["mesh"], { waitingForQueue: true, rateLimitBackoffMs: 8000 });
     expect(backpressure(run)?.presentation.kind).toBe("backoff");
   });
 });
 
+/** Copy for a run that failed at `stage` with everything before it kept. */
+function copyFor(before: StageId[], stage: StageId, patch: Partial<StageState>) {
+  // A task that failed at Meshy has an id; cases without one pass it as null.
+  const taskId = `${stage}-0001`;
+  return failureCopy(
+    runWith(before, { status: "failed" }, { [stage]: { status: "failed", taskId, ...patch } }),
+  );
+}
+
 describe("failureCopy for a poll halt (the task may still be alive at Meshy)", () => {
-  it("halted rig with a task id: no refund claim, no biped diagnosis, free re-check", () => {
-    const run = runWith(["preview", "refine", "remesh"], { status: "failed" }, {
-      rig: {
-        status: "failed",
-        error: null,
-        haltReason: "Gave up after 5 failed checks. Last error: Task not found",
-        taskId: "rig-0001",
-        creditCost: null,
-      },
-    });
-    const copy = failureCopy(run);
+  it("halted rig with a task id: no refund claim, no diagnosis, free re-check", () => {
     // Every Meshy-failure line would be false here: the task did not fail,
     // polling did. No auto-refund claim, no prompt diagnosis, no re-spend.
-    expect(copy?.refundLine).toBe(
-      "The task may still be running at Meshy. Nothing extra was charged here.",
-    );
-    expect(copy?.explainer).toBeNull();
-    expect(copy?.retryLabel).toBe("Check again — no new credits.");
-    expect(copy?.keptLine).toBe("Preview, refine, remesh are kept.");
+    expect(
+      copyFor(["mesh", "check", "texture"], "rig", {
+        haltReason: "Gave up after 5 failed checks. Last error: Task not found",
+        taskId: "rig-0004",
+      }),
+    ).toEqual({
+      refundLine: "The task may still be running at Meshy. Nothing extra was charged here.",
+      explainer: null,
+      retryLabel: "Check again — no new credits.",
+      keptLine: "Mesh, check, texture are kept.",
+    });
   });
 
   it("halted before the create succeeded (no task id): normal retry price, still no diagnosis", () => {
-    const run = runWith([], { status: "failed" }, {
-      preview: {
-        status: "failed",
-        error: null,
-        haltReason: "Gave up after 5 failed checks. Last error: fetch failed",
-        taskId: null,
-        creditCost: null,
-      },
+    const copy = copyFor([], "mesh", {
+      haltReason: "Gave up after 5 failed checks. Last error: fetch failed",
+      taskId: null,
     });
-    const copy = failureCopy(run);
     // No task exists, so "may still be running" would be false too.
-    expect(copy?.refundLine).toBe("The request never reached Meshy. Nothing was charged.");
+    expect(copy?.refundLine).toBe("Meshy never started this task. Nothing was charged.");
     expect(copy?.explainer).toBeNull(); // the prompt was never the problem
-    expect(copy?.retryLabel).toBe("Retry preview — 20 credits.");
+    expect(copy?.retryLabel).toBe("Retry mesh — 10 credits.");
   });
 });
 
 describe("failureCopy (US-06: honest retry economics + contextual explainers)", () => {
-  it("rig failure: biped explainer, published retry price, kept upstream stages", () => {
-    const run = runWith(["preview", "refine", "remesh"], { status: "failed" }, {
-      rig: { status: "failed", error: "422 Pose estimation failed", creditCost: 0 },
+  it("unriggable mesh at rig: says the retry reuses it, prices only the rig", () => {
+    const copy = copyFor(["mesh", "check", "texture"], "rig", {
+      error: "Pose estimation failed",
+      errorCode: "model_not_riggable",
+      creditCost: 0,
     });
-    const copy = failureCopy(run);
-    expect(copy?.explainer).toMatch(/standing, bipedal, humanoid/);
+    expect(copy?.explainer).toMatch(/reuses that mesh.*two legs/);
     expect(copy?.retryLabel).toBe("Retry rig — 5 credits.");
-    expect(copy?.keptLine).toBe("Preview, refine, remesh are kept.");
+    expect(copy?.keptLine).toBe("Mesh, check, texture are kept.");
     expect(copy?.refundLine).toBe("Failed tasks auto-refund. This stage cost 0 credits.");
   });
 
+  it("any other rig failure is not blamed on the mesh", () => {
+    expect(
+      copyFor(["mesh", "check", "texture"], "rig", { error: "timed out", errorCode: "timeout" })
+        ?.explainer,
+    ).toBeNull();
+  });
+
   it("refund copy derives from the stage's actual creditCost, never asserted blindly", () => {
-    const run = runWith(["preview"], { status: "failed" }, {
-      refine: { status: "failed", error: "texture generation failed", creditCost: 2 },
-    });
-    expect(failureCopy(run)?.refundLine).toBe(
+    expect(copyFor(["mesh", "check"], "texture", { error: "x", creditCost: 2 })?.refundLine).toBe(
       "Failed tasks usually auto-refund. Meshy charged 2 credits for this one.",
     );
   });
 
-  it("preview failure: points at the prompt; nothing upstream to keep", () => {
-    const run = runWith([], { status: "failed" }, {
-      preview: { status: "failed", error: "prompt rejected by moderation", creditCost: 0 },
-    });
-    const copy = failureCopy(run);
-    expect(copy?.explainer).toMatch(/prompt/);
-    expect(copy?.retryLabel).toBe("Retry preview — 20 credits.");
+  it("mesh failure: points at the prompt; nothing upstream to keep", () => {
+    const copy = copyFor([], "mesh", { error: "too complex", creditCost: 0 });
+    expect(copy?.explainer).toMatch(/prompt is the only input/);
+    expect(copy?.retryLabel).toBe("Retry mesh — 10 credits.");
     expect(copy?.keptLine).toBeNull();
   });
 
-  it("refine failure: no special explainer, kept line lists preview only", () => {
-    const run = runWith(["preview"], { status: "failed" }, {
-      refine: { status: "failed", error: "texture generation failed", creditCost: 0 },
-    });
-    const copy = failureCopy(run);
-    expect(copy?.explainer).toBeNull();
-    expect(copy?.retryLabel).toBe("Retry refine — 10 credits.");
-    expect(copy?.keptLine).toBe("Preview is kept.");
+  it("moderation, in any flavor and at any stage: a retry sends the same words", () => {
+    for (const stage of ["mesh", "texture"] as const) {
+      for (const errorCode of ["moderation_blocked", "moderation_blocked_text"]) {
+        expect(copyFor([], stage, { error: "blocked", errorCode })?.explainer).toMatch(
+          /moderation.*same words/,
+        );
+      }
+    }
   });
 
-  it("animate clip failure: kept line uses display names for succeeded stages", () => {
-    const run = runWith(["preview", "refine", "remesh", "rig"], { status: "failed" }, {
-      "animate:idle": { status: "failed", error: "animation solver error", creditCost: 0 },
-      "animate:walk": { status: "running", taskId: "animate-0005" },
+  it("a refused create: no charge, no refund claim, and the reason is the account's or Meshy's", () => {
+    const broke = copyFor(["mesh", "check"], "texture", {
+      error: "Insufficient credits",
+      errorCode: "insufficient_credits",
+      taskId: null,
+      creditCost: 0,
     });
-    const copy = failureCopy(run);
-    expect(copy?.retryLabel).toBe("Retry idle — 3 credits.");
-    expect(copy?.keptLine).toBe("Preview, refine, remesh, rig are kept.");
+    expect(broke?.refundLine).toBe("Meshy never started this task. Nothing was charged.");
+    expect(broke?.explainer).toMatch(/Top up/);
+    // A plan limit at mesh is not the prompt's fault.
+    expect(
+      copyFor([], "mesh", { error: "Upgrade", errorCode: "plan_upgrade_required", taskId: null })
+        ?.explainer,
+    ).toBeNull();
+  });
+
+  it("inputs Meshy deleted: nothing is kept, and the button prices a whole new run", () => {
+    const copy = copyFor(["mesh", "check", "texture"], "rig", {
+      error: "Files expired",
+      errorCode: "input_task_expired",
+      taskId: null,
+    });
+    expect(copy?.keptLine).toBeNull();
+    expect(copy?.retryLabel).toBe("Rebuild from the mesh — 41 credits.");
+    expect(copy?.explainer).toMatch(/3 days/);
+  });
+
+  it("check that failed to run: retries for its own credit, the mesh is kept", () => {
+    expect(copyFor(["mesh"], "check", { error: "internal error", creditCost: 0 })).toEqual({
+      refundLine: "Failed tasks auto-refund. This stage cost 0 credits.",
+      explainer: null,
+      retryLabel: "Retry check — 1 credit.",
+      keptLine: "Mesh is kept.",
+    });
+  });
+
+  it("check that answered no: the retry buys a new mesh too, and nothing was refunded", () => {
+    const copy = copyFor(["mesh"], "check", {
+      error: "No limbs found.",
+      creditCost: 1,
+      rigCheck: BLOB,
+    });
+    expect(copy).toEqual({
+      refundLine: "The check did its job. Mesh and check cost 11 credits.",
+      explainer: null,
+      retryLabel: "Retry mesh + check — 11 credits.",
+      keptLine: null,
+    });
   });
 
   it("returns null when the run has no failed stage", () => {
-    expect(failureCopy(runWith(["preview"]))).toBeNull();
+    expect(failureCopy(runWith(["mesh"]))).toBeNull();
   });
 });

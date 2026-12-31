@@ -2,27 +2,28 @@
 
 > Evidence log for the de-risk gate (`docs/specs/task-05-day0-spike.md`).
 > Numbers below come from live runs of `run-pipeline.ts`; the script itself
-> was developed against the zero-credit test-mode key.
+> was developed against Meshy's zero-credit test-mode key, retired 2026-09-16.
 
 ## How to run
 
 ```bash
-# develop / smoke: zero credits, real API surface
-npx tsx scripts/spike/run-pipeline.ts --test
-
-# live: ~55 credits per full run
+# live: 41 credits per full run (API v2: mesh → check → texture → rig → animate)
 MESHY_API_KEY=msy_... npx tsx scripts/spike/run-pipeline.ts [--prompt "..."]
-
-# resume from a paid refine task (remesh → rig → animate, ~25 credits)
-MESHY_API_KEY=msy_... npx tsx scripts/spike/run-pipeline.ts --from-refine <task_id>
 
 # verify clip↔skeleton binding of the downloaded GLBs (free, offline)
 npx tsx scripts/spike/check-binding.mts
 ```
 
 GLBs land in `spike-output/` (gitignored) the moment each stage succeeds; the
-rig + clip GLBs are also copied to `public/spike/` so `/spike` can load them.
+animate GLB, whole for the body and split into one file per clip, also goes to
+`public/spike/` so `/spike` can load them.
 Then open `/spike` (`npm run dev`) — keys 1–5 switch clips.
+
+A new run overwrites `spike-output/`. If yours still holds the day-0 files that
+`npm run pregen -- --offline` rebuilds the knight from, copy them out first.
+
+Everything below is the day-0 record from August 2026, on API v1. The stages,
+prices and endpoints it names have since been replaced.
 
 ## API corrections discovered (already applied to lib/meshy)
 

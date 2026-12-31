@@ -1,6 +1,11 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { test, expect, type Page } from "@playwright/test";
 
+import { createEmptyRun } from "../lib/meshy/pipeline";
 import { STORAGE_KEY as RUN_STORAGE_KEY, STORAGE_VERSION } from "../lib/meshy/storage";
+import { PIPELINE_STAGES, STAGE_CREDITS, type PipelineRun } from "../lib/meshy/types";
 
 // US-05 acceptance: a succeeded run seeded into localStorage renders the
 // completion state (receipt + play + download), "Play it" swaps the generated
@@ -9,66 +14,46 @@ import { STORAGE_KEY as RUN_STORAGE_KEY, STORAGE_VERSION } from "../lib/meshy/st
 // same-origin gallery files so the swap exercises the real loader without
 // Meshy's asset host.
 
-const STAGES = [
-  "preview",
-  "refine",
-  "remesh",
-  "rig",
-  "animate:idle",
-  "animate:walk",
-  "animate:run",
-  "animate:jump",
-  "animate:emote",
-] as const;
-
 /**
- * Same-origin stand-ins for Meshy signed URLs. Deliberately NOT the knight —
- * the gallery's default character is the knight (manifest entry 0), and the
- * coexistence test needs the generated rig URL to differ from the stage's.
+ * Same-origin stand-ins for Meshy signed URLs. The gallery's game-ready GLB
+ * has the shape of a v2 animate result: one file, five clips, in order.
+ * Deliberately NOT the knight — the gallery's default character is the knight
+ * (manifest entry 0), and the coexistence test needs the generated rig URL to
+ * differ from the stage's. Read from the committed manifest so its hashed
+ * paths always match the files on disk.
  */
-const MOCK_GLB: Record<string, string> = {
-  rig: "/gallery/goblin-scout/rig.f4e1834c.glb",
-  "animate:idle": "/gallery/goblin-scout/idle.ce259443.glb",
-  "animate:walk": "/gallery/goblin-scout/walk.eaf2f2b2.glb",
-  "animate:run": "/gallery/goblin-scout/run.ca988cf8.glb",
-  "animate:jump": "/gallery/goblin-scout/jump.7dc8c128.glb",
-  "animate:emote": "/gallery/goblin-scout/emote.f590fd73.glb",
-};
+const scout = (
+  JSON.parse(
+    readFileSync(join(process.cwd(), "public", "gallery", "manifest.json"), "utf8"),
+  ) as Array<{ slug: string; glbPath: string; gameReadyPath?: string }>
+).find((entry) => entry.slug === "goblin-scout");
+if (scout?.gameReadyPath === undefined) {
+  throw new Error("completion.spec.ts: goblin-scout has no game-ready GLB in the gallery manifest");
+}
+const RIG_GLB = scout.glbPath;
+/** Mesh, textures and all five clips: what the stage loads. */
+const CHARACTER_GLB = scout.gameReadyPath;
 
-function makeSucceededRun(completedAgoMs: number) {
+function makeSucceededRun(completedAgoMs: number): PipelineRun {
   const completedAt = Date.now() - completedAgoMs;
   const startedAt = completedAt - 360_000; // exactly 6 minutes of generation
-  const stages = Object.fromEntries(
-    STAGES.map((stage, index) => [
-      stage,
-      {
-        stage,
-        status: "succeeded",
-        taskId: `${stage}-task`,
-        progress: 100,
-        precedingTasks: null,
-        creditCost: index === 0 ? 20 : 5,
-        modelUrl: MOCK_GLB[stage] ?? null,
-        startedAt: startedAt + index * 30_000,
-        completedAt: startedAt + index * 30_000 + 25_000,
-        error: null,
-      },
-    ]),
-  );
-  return {
-    prompt: "a bronze knight with a tower shield",
-    status: "succeeded",
-    stages,
-    startedAt,
-    completedAt,
-    creditsSpent: 55,
-    waitingForQueue: false,
-    rateLimitBackoffMs: null,
-    nextPollAt: null,
-  };
+  const run = createEmptyRun("a bronze knight with a tower shield");
+  PIPELINE_STAGES.forEach((stage, index) => {
+    Object.assign(run.stages[stage], {
+      status: "succeeded",
+      taskId: `${stage}-task`,
+      progress: 100,
+      creditCost: STAGE_CREDITS[stage],
+      startedAt: startedAt + index * 30_000,
+      completedAt: startedAt + index * 30_000 + 25_000,
+    });
+  });
+  run.stages.rig.modelUrl = RIG_GLB;
+  run.stages.animate.modelUrl = CHARACTER_GLB;
+  return { ...run, status: "succeeded", startedAt, completedAt, creditsSpent: 41 };
 }
 
-async function seedRun(page: Page, run: ReturnType<typeof makeSucceededRun>): Promise<void> {
+async function seedRun(page: Page, run: PipelineRun): Promise<void> {
   await page.addInitScript(
     ([key, envelope]) => {
       window.localStorage.setItem(key, envelope);
@@ -96,7 +81,7 @@ test("completion state renders receipt, play, and download from a succeeded run"
   const completion = page.getByTestId("completion");
   await expect(completion).toBeVisible();
   await expect(page.getByTestId("completion-receipt")).toHaveText(
-    "55 credits. 6 minutes. Yours.",
+    "41 credits. 6 minutes. Yours.",
   );
   await expect(page.getByTestId("play-generated")).toBeVisible();
   await expect(page.getByTestId("play-generated")).toHaveText("Play it");
@@ -104,7 +89,7 @@ test("completion state renders receipt, play, and download from a succeeded run"
   await expect(page.getByTestId("download-list")).toBeHidden();
 });
 
-test("download disclosure lists the rig and all five clips with slug filenames", async ({
+test("download disclosure lists the complete character and the bare rig with slug filenames", async ({
   page,
 }) => {
   await seedRun(page, makeSucceededRun(60_000));
@@ -116,16 +101,16 @@ test("download disclosure lists the rig and all five clips with slug filenames",
 
   const list = page.getByTestId("download-list");
   await expect(list).toBeVisible();
-  await expect(list.locator("a")).toHaveCount(6);
+  await expect(list.locator("a")).toHaveCount(2);
 
   const slug = "a-bronze-knight-with-a-tower-shield";
-  const rig = page.getByTestId(`download-${slug}-rig.glb`);
-  await expect(rig).toHaveAttribute("href", MOCK_GLB.rig);
-  await expect(rig).toHaveAttribute("download", `${slug}-rig.glb`);
-  for (const clip of ["idle", "walk", "run", "jump", "emote"]) {
-    const link = page.getByTestId(`download-${slug}-${clip}.glb`);
-    await expect(link).toHaveAttribute("href", MOCK_GLB[`animate:${clip}`]);
-    await expect(link).toHaveAttribute("download", `${slug}-${clip}.glb`);
+  for (const [file, href] of [
+    [`${slug}-character.glb`, CHARACTER_GLB],
+    [`${slug}-rig.glb`, RIG_GLB],
+  ]) {
+    const link = page.getByTestId(`download-${file}`);
+    await expect(link).toHaveAttribute("href", href);
+    await expect(link).toHaveAttribute("download", file);
   }
 });
 
@@ -140,9 +125,9 @@ test("play swaps the generated character in; gallery and generated coexist", asy
   await expect.poll(() => stageRig(page), { timeout: 60_000 }).toBeTruthy();
   const galleryRig = (await stageRig(page)) as string;
 
-  // Play it → the run's rig takes the stage; the button reports the state.
+  // Play it → the run's character takes the stage; the button reports the state.
   await page.getByTestId("play-generated").click();
-  await expect.poll(() => stageRig(page), { timeout: 60_000 }).toBe(MOCK_GLB.rig);
+  await expect.poll(() => stageRig(page), { timeout: 60_000 }).toBe(CHARACTER_GLB);
   await expect(page.getByTestId("play-generated")).toHaveText("On stage");
   await expect(page.getByTestId("play-generated")).toBeDisabled();
   // No gallery card claims the stage while the generated character holds it.
@@ -155,26 +140,26 @@ test("play swaps the generated character in; gallery and generated coexist", asy
   await page.getByTestId("gallery-card-astronaut").click();
   await expect
     .poll(() => stageRig(page), { timeout: 60_000 })
-    .not.toBe(MOCK_GLB.rig);
+    .not.toBe(CHARACTER_GLB);
 
   // ...and "Play it" brings your character straight back.
   await page.getByTestId("play-generated").click();
-  await expect.poll(() => stageRig(page), { timeout: 60_000 }).toBe(MOCK_GLB.rig);
-  expect(galleryRig).not.toBe(MOCK_GLB.rig);
+  await expect.poll(() => stageRig(page), { timeout: 60_000 }).toBe(CHARACTER_GLB);
+  expect(galleryRig).not.toBe(CHARACTER_GLB);
 });
 
-test("a run missing a clip URL offers downloads but never a dead Play button", async ({
+test("a run missing its clips offers downloads but never a dead Play button", async ({
   page,
 }) => {
   const run = makeSucceededRun(60_000);
-  (run.stages["animate:emote"] as { modelUrl: string | null }).modelUrl = null;
+  run.stages.animate.modelUrl = null;
   await seedRun(page, run);
   await page.goto("/");
 
   await expect(page.getByTestId("completion")).toBeVisible();
   await expect(page.getByTestId("play-generated")).toHaveCount(0);
   await page.getByTestId("download-toggle").click();
-  await expect(page.getByTestId("download-list").locator("a")).toHaveCount(5);
+  await expect(page.getByTestId("download-list").locator("a")).toHaveCount(1);
 });
 
 test("a run past Meshy's 3-day retention shows honest copy, no dead buttons", async ({
@@ -201,10 +186,7 @@ test("completion card links out to the API playground", async ({ page }) => {
 
   const cta = page.getByTestId("playground-cta");
   await expect(cta).toBeVisible();
-  await expect(cta).toHaveAttribute(
-    "href",
-    "https://www.meshy.ai/api-playground/text-to-3d/preview",
-  );
+  await expect(cta).toHaveAttribute("href", "https://www.meshy.ai/api-playground");
   await expect(cta).toHaveAttribute("target", "_blank");
   await expect(cta).toHaveAttribute("rel", "noopener");
   await expect(page.getByTestId("playground-cta-caption")).toHaveCount(0);

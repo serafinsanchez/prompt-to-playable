@@ -4,18 +4,18 @@
  * lives here and the component stays markup-only (same split as
  * stage-meta.ts and completion.ts).
  *
- * Only three of the nine stages carry a mesh worth enlarging; rig and the
- * five animate clips are iconographic by design (US-05 owns the scene
+ * Only two of the five stages carry a mesh worth enlarging; check has no
+ * mesh, and rig and animate are iconographic by design (US-05 owns the scene
  * payoff). Caption meta is reused verbatim from rowPresentation so the
  * lightbox and the rail row can never disagree about credits or duration.
  */
 
 import { proxiedAssetUrl } from "../../lib/meshy/assets";
 import type { PipelineRun, StageId } from "../../lib/meshy/types";
-import { rowPresentation, stageDisplayName } from "./stage-meta";
+import { rowPresentation } from "./stage-meta";
 
 /** Stages whose artifact is a mesh GLB worth previewing, in pipeline order. */
-export const MESH_STAGES: readonly StageId[] = ["preview", "refine", "remesh"];
+export const MESH_STAGES: readonly StageId[] = ["mesh", "texture"];
 
 export interface MeshArtifact {
   stage: StageId;
@@ -36,9 +36,9 @@ export function meshArtifacts(run: PipelineRun): MeshArtifact[] {
     if (state.status !== "succeeded" || state.modelUrl === null) continue;
     artifacts.push({
       stage,
-      label: stageDisplayName(stage),
+      label: stage,
       meta: rowPresentation(state).meta,
-      imageUrl: state.thumbnailUrl ?? null,
+      imageUrl: state.thumbnailUrl,
       modelUrl: proxiedAssetUrl(state.modelUrl),
     });
   }

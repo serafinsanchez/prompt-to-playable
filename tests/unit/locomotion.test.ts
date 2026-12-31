@@ -1,106 +1,103 @@
 import { describe, expect, it } from "vitest";
-import { CLIP_NAMES, type ClipName } from "../../components/scene/clip-binding";
+import { CLIP_NAMES } from "../../components/scene/clip-binding";
 import {
+  GAIT_RATE_MAX,
   IDLE_FULL_SPEED,
   RUN_FULL_SPEED,
-  RUN_TIMESCALE_MAX,
   WALK_FULL_SPEED,
+  WALK_STRETCH_MAX,
 } from "../../components/scene/controls";
-import { computeClipTargets, type MotionMode } from "../../components/scene/locomotion";
+import { nativeSpeed } from "../../components/scene/gait";
+import {
+  advanceGaitPhase,
+  computeClipWeights,
+  runBlend,
+  type ClipWeights,
+  type Gaits,
+} from "../../components/scene/locomotion";
 
-function weightSum(weights: Record<ClipName, number>): number {
-  return CLIP_NAMES.reduce((sum, name) => sum + weights[name], 0);
-}
+/** The knight, as measured at load. */
+const GAITS: Gaits = {
+  walk: { cycles: 3, peak: 0.15, stride: 1.0, period: 1.4 },
+  run: { cycles: 1, peak: 0.89, stride: 3.0, period: 0.733 },
+};
+const SWEEP = Array.from({ length: 130 }, (_, i) => i * 0.05);
 
-describe("computeClipTargets", () => {
-  it("returns pure idle when standing still", () => {
-    const { weights } = computeClipTargets("locomotion", 0);
-    expect(weights.idle).toBe(1);
-    expect(weights.walk).toBe(0);
-    expect(weights.run).toBe(0);
-    expect(weights.jump).toBe(0);
-    expect(weights.emote).toBe(0);
+const sum = (weights: ClipWeights) => CLIP_NAMES.reduce((total, name) => total + weights[name], 0);
+const blended = (key: "stride" | "period", run: number) =>
+  GAITS.walk[key] + (GAITS.run[key] - GAITS.walk[key]) * run;
+
+describe("computeClipWeights", () => {
+  it("is pure idle at rest and under sub-threshold drift", () => {
+    expect(computeClipWeights("locomotion", 0, GAITS).idle).toBe(1);
+    expect(computeClipWeights("locomotion", IDLE_FULL_SPEED / 2, GAITS).idle).toBe(1);
   });
 
-  it("is walk-dominant at walk cruise speed with idle and run silent", () => {
-    const { weights } = computeClipTargets("locomotion", WALK_FULL_SPEED);
-    expect(weights.walk).toBeGreaterThan(0.99);
-    expect(weights.idle).toBe(0);
-    expect(weights.run).toBe(0);
+  it("is mostly walk at walk cruise, and all run at sprint cruise", () => {
+    const walk = computeClipWeights("locomotion", WALK_FULL_SPEED, GAITS);
+    expect(walk.idle).toBe(0);
+    expect(walk.walk).toBeGreaterThan(0.6);
+    expect(computeClipWeights("locomotion", RUN_FULL_SPEED, GAITS).run).toBeGreaterThan(0.9);
   });
 
-  it("is run-only at sprint cruise speed", () => {
-    const { weights } = computeClipTargets("locomotion", RUN_FULL_SPEED);
-    expect(weights.run).toBe(1);
-    expect(weights.walk).toBe(0);
-    expect(weights.idle).toBe(0);
-  });
-
-  it("cross-blends walk and run between the two cruise speeds", () => {
-    const mid = (WALK_FULL_SPEED + RUN_FULL_SPEED) / 2;
-    const { weights } = computeClipTargets("locomotion", mid);
-    expect(weights.walk).toBeGreaterThan(0.1);
-    expect(weights.run).toBeGreaterThan(0.1);
-  });
-
-  it("keeps weights normalized and in [0, 1] across the whole speed sweep", () => {
-    for (let speed = 0; speed <= RUN_FULL_SPEED * 1.5; speed += 0.05) {
-      const { weights } = computeClipTargets("locomotion", speed);
+  it("keeps weights normalized, in range, and run monotonic across the speed sweep", () => {
+    let previousRun = 0;
+    for (const speed of SWEEP) {
+      const weights = computeClipWeights("locomotion", speed, GAITS);
       for (const name of CLIP_NAMES) {
         expect(weights[name]).toBeGreaterThanOrEqual(0);
         expect(weights[name]).toBeLessThanOrEqual(1);
       }
-      expect(weightSum(weights)).toBeCloseTo(1, 5);
+      expect(sum(weights)).toBeCloseTo(1, 6);
+      expect(weights.run).toBeGreaterThanOrEqual(previousRun - 1e-9);
+      previousRun = weights.run;
     }
   });
 
-  it("run weight grows monotonically with speed", () => {
-    let previous = 0;
-    for (let speed = 0; speed <= RUN_FULL_SPEED; speed += 0.05) {
-      const { weights } = computeClipTargets("locomotion", speed);
-      expect(weights.run).toBeGreaterThanOrEqual(previous - 1e-9);
-      previous = weights.run;
+  it("hands the whole pose to the jump or the wave in their modes", () => {
+    const air = computeClipWeights("airborne", RUN_FULL_SPEED, GAITS);
+    expect(air.jump).toBe(1);
+    expect(sum(air)).toBe(1);
+    const wave = computeClipWeights("emote", 0, GAITS);
+    expect(wave.emote).toBe(1);
+    expect(sum(wave)).toBe(1);
+  });
+});
+
+describe("runBlend", () => {
+  it("mixes a gait whose own speed is within the stretch allowance of the ground speed", () => {
+    for (const speed of SWEEP) {
+      if (speed < nativeSpeed(GAITS.walk) || speed > nativeSpeed(GAITS.run)) continue;
+      const run = runBlend(speed, GAITS);
+      const own = blended("stride", run) / blended("period", run);
+      expect(speed / own).toBeGreaterThan(0.999);
+      expect(speed / own).toBeLessThanOrEqual(WALK_STRETCH_MAX + 1e-6);
     }
   });
 
-  it("scales walk playback with ground speed so feet do not slide", () => {
-    const cruise = computeClipTargets("locomotion", WALK_FULL_SPEED);
-    const half = computeClipTargets("locomotion", WALK_FULL_SPEED / 2);
-    expect(cruise.timeScales.walk).toBeCloseTo(1, 1);
-    expect(half.timeScales.walk).toBeLessThan(cruise.timeScales.walk);
-    expect(half.timeScales.walk).toBeGreaterThan(0);
+  it("is pure walk up to the walk's own speed and pure run from the run's", () => {
+    expect(runBlend(nativeSpeed(GAITS.walk), GAITS)).toBe(0);
+    expect(runBlend(nativeSpeed(GAITS.run), GAITS)).toBeCloseTo(1, 6);
   });
 
-  it("clamps run playback so the 0.77s loop never strobes", () => {
-    const { timeScales } = computeClipTargets("locomotion", RUN_FULL_SPEED * 2);
-    expect(timeScales.run).toBeLessThanOrEqual(RUN_TIMESCALE_MAX);
+  it("survives a pair with no room between the two speeds", () => {
+    const flat: Gaits = { walk: GAITS.run, run: GAITS.run };
+    for (const speed of SWEEP) expect([0, 1]).toContain(runBlend(speed, flat));
   });
+});
 
-  it("gives the jump clip full weight while airborne, at natural playback", () => {
-    const { weights, timeScales } = computeClipTargets("airborne", RUN_FULL_SPEED);
-    expect(weights.jump).toBe(1);
-    expect(weightSum(weights)).toBeCloseTo(1, 5);
-    expect(timeScales.jump).toBe(1);
-  });
-
-  it("gives the emote clip full weight while emoting", () => {
-    const { weights } = computeClipTargets("emote", 0);
-    expect(weights.emote).toBe(1);
-    expect(weightSum(weights)).toBeCloseTo(1, 5);
-  });
-
-  it("treats sub-threshold drift as standing still", () => {
-    const { weights } = computeClipTargets("locomotion", IDLE_FULL_SPEED / 2);
-    expect(weights.idle).toBe(1);
-  });
-
-  const modes: MotionMode[] = ["locomotion", "airborne", "emote"];
-  it("always returns a timescale for every clip in every mode", () => {
-    for (const mode of modes) {
-      const { timeScales } = computeClipTargets(mode, 1);
-      for (const name of CLIP_NAMES) {
-        expect(timeScales[name]).toBeGreaterThan(0);
-      }
+describe("advanceGaitPhase", () => {
+  it("advances by distance over stride, so ground covered and feet agree", () => {
+    const dt = 1 / 60;
+    for (const speed of [0.7, WALK_FULL_SPEED, 2.5, RUN_FULL_SPEED]) {
+      const run = runBlend(speed, GAITS);
+      const step = advanceGaitPhase(0, speed * dt, dt, run, GAITS);
+      expect(step * blended("stride", run)).toBeCloseTo(speed * dt, 9);
     }
+  });
+
+  it("holds still when the body does, and caps a teleport", () => {
+    expect(advanceGaitPhase(2.5, 0, 1 / 60, 0.3, GAITS)).toBe(2.5);
+    expect(advanceGaitPhase(0, 50, 1 / 60, 0, GAITS)).toBeCloseTo(GAIT_RATE_MAX / 60 / 1.4, 9);
   });
 });

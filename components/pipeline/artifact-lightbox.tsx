@@ -12,7 +12,7 @@
  * The dialog owns its step index. StageRail mounts it only while open, so the
  * initialIndex prop is read once per open. `onClose`, however, is NOT stable
  * across renders: StageRail passes a fresh inline closure, and its own
- * `run` selector yields a new reference on every ~4s poll tick while a run
+ * `run` selector yields a new reference on every ~5s poll tick while a run
  * is active. If the focus-trap effect below depended on `onClose` directly,
  * it would tear down and rebuild on every tick — yanking focus out to the
  * opener and back in, visibly, while the dialog is open. `onClose` is read
@@ -241,7 +241,7 @@ export function ArtifactLightbox({ artifacts, initialIndex, onClose }: ArtifactL
                 key={artifact.stage}
                 data-testid="lightbox-image"
                 src={shown}
-                alt={`${artifact.label} stage mesh, enlarged`}
+                alt={`${artifact.label} stage render, enlarged`}
                 draggable={false}
                 // Only the primary image can 404 out from under us (signed
                 // URLs die in ~3 days) — the fallback snapshot is an

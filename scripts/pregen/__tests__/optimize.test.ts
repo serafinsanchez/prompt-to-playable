@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { Document, NodeIO } from "@gltf-transform/core";
 
+import { makeAnimateDoc, writeFixtureGlb } from "../../../lib/glb/__tests__/fixtures";
 import { ANIMATION_CLIPS } from "../../../lib/meshy/types";
 import {
   countTriangles,
@@ -11,6 +12,7 @@ import {
   optimizeCharacter,
   optimizeClipGlb,
   optimizeRigGlb,
+  splitClips,
 } from "../optimize";
 
 /**
@@ -129,24 +131,86 @@ describe("optimizeClipGlb", () => {
   });
 });
 
-// Full-size integration pass against the real spike downloads. spike-output/
-// is gitignored (~54 MB), so this only runs where the TASK-05 artifacts exist.
-const spikeDir = join(process.cwd(), "spike-output");
-describe.skipIf(!existsSync(join(spikeDir, "rig.glb")))("spike GLBs (integration)", () => {
-  it("optimizes the real knight far under the raw 8.5 MB budget", async () => {
+describe("splitClips", () => {
+  it("cuts the animate GLB into one animation-only file per clip, by position", async () => {
     const io = await createGalleryIO();
-    const raw = {
-      rig: new Uint8Array(readFileSync(join(spikeDir, "rig.glb"))),
-      clips: Object.fromEntries(
-        ANIMATION_CLIPS.map((clip) => [
-          clip,
-          new Uint8Array(readFileSync(join(spikeDir, `animate-${clip}.glb`))),
-        ]),
-      ) as Record<(typeof ANIMATION_CLIPS)[number], Uint8Array>,
-    };
+    const clips = await splitClips(io, await writeFixtureGlb(makeAnimateDoc()));
+
+    const names: string[] = [];
+    for (const clip of ANIMATION_CLIPS) {
+      const root = (await io.readBinary(clips[clip])).getRoot();
+      expect(root.listMeshes()).toHaveLength(0);
+      expect(root.listAnimations()).toHaveLength(1);
+      // One clip's times and rotations; the other four clips' keyframes are gone.
+      expect(root.listAccessors()).toHaveLength(2);
+      names.push(root.listAnimations()[0].getName());
+    }
+    expect(names).toEqual(["Idle", "Casual_Walk", "Run_02", "Regular_Jump", "Big_Wave_Hello"]);
+  });
+
+  it.each([4, 6])("refuses %i clips rather than guess which is which", async (count) => {
+    const io = await createGalleryIO();
+    const names = Array.from({ length: count }, (_, i) => `Take_${String(i)}`);
+    const glb = await writeFixtureGlb(makeAnimateDoc(names));
+    await expect(splitClips(io, glb)).rejects.toThrow(`holds ${String(count)} clips, expected 5`);
+  });
+
+  it("keeps Mixamo bone names and meter-scale motion intact", async () => {
+    // v2 rigs: "mixamorig:" bones, and hip travel of centimeters written in
+    // meters, which a fixed-precision codec could flatten.
+    const io = await createGalleryIO();
+    const document = makeAnimateDoc();
+    const hips = document.getRoot().listNodes().find((node) => node.getName() === "Hips");
+    if (!hips) throw new Error("fixture has no Hips");
+    hips.setName("mixamorig:Hips");
+    const buffer = document.getRoot().listBuffers()[0];
+    const path = Array.from({ length: 60 }, (_, i) => [0.002 * Math.sin(i), 0.95 + 0.001 * i, 0.004 * i]);
+    const sampler = document
+      .createAnimationSampler()
+      .setInput(
+        document.createAccessor().setType("SCALAR").setArray(new Float32Array(path.map((_, i) => i / 30))).setBuffer(buffer),
+      )
+      .setOutput(document.createAccessor().setType("VEC3").setArray(new Float32Array(path.flat())).setBuffer(buffer));
+    document.getRoot().listAnimations()[1].addSampler(sampler).addChannel(
+      document.createAnimationChannel().setTargetNode(hips).setTargetPath("translation").setSampler(sampler),
+    );
+
+    const { walk } = await splitClips(io, await writeFixtureGlb(document));
+    const [animation] = (await io.readBinary(walk)).getRoot().listAnimations();
+    const channel = animation.listChannels().find((each) => each.getTargetPath() === "translation");
+    expect(channel?.getTargetNode()?.getName()).toBe("mixamorig:Hips");
+    const output = channel?.getSampler()?.getOutput();
+    expect(output?.getCount()).toBe(path.length);
+    for (const [i, point] of path.entries()) {
+      for (const [axis, value] of (output?.getElement(i, []) ?? []).entries()) {
+        expect(Math.abs(value - point[axis])).toBeLessThan(0.0005); // half a millimeter
+      }
+    }
+  });
+});
+
+// Full-size integration pass against a real spike run. spike-output/ is
+// gitignored, so this only runs where one exists. API v2 runs hold one animate
+// GLB with five clips; the day-0 v1 run holds one file per clip.
+const spikeDir = join(process.cwd(), "spike-output");
+const spikeFile = (name: string) => new Uint8Array(readFileSync(join(spikeDir, name)));
+const bundledRun = existsSync(join(spikeDir, "animate.glb"));
+const perClipRun = existsSync(join(spikeDir, "animate-idle.glb"));
+describe.skipIf(!bundledRun && !perClipRun)("spike GLBs (integration)", () => {
+  it("optimizes the real character far under the raw file size", async () => {
+    const io = await createGalleryIO();
+    const raw = bundledRun
+      ? spikeFile("animate.glb")
+      : {
+          rig: spikeFile("rig.glb"),
+          clips: Object.fromEntries(
+            ANIMATION_CLIPS.map((clip) => [clip, spikeFile(`animate-${clip}.glb`)]),
+          ) as Record<(typeof ANIMATION_CLIPS)[number], Uint8Array>,
+        };
+    const triangles = countTriangles(await io.readBinary(raw instanceof Uint8Array ? raw : raw.rig));
 
     const optimized = await optimizeCharacter(io, raw);
-    expect(optimized.polyCount).toBe(29_015); // spike README run 2
+    expect(optimized.polyCount).toBe(triangles);
     expect(optimized.rig.byteLength).toBeLessThan(4 * 1024 * 1024);
     for (const clip of ANIMATION_CLIPS) {
       expect(optimized.clips[clip].byteLength).toBeLessThan(300 * 1024);
@@ -154,11 +218,12 @@ describe.skipIf(!existsSync(join(spikeDir, "rig.glb")))("spike GLBs (integration
 
     // The renderable rig keeps its skinning and its (downscaled) texture.
     const rig = await io.readBinary(optimized.rig);
-    expect(countTriangles(rig)).toBe(29_015);
+    expect(countTriangles(rig)).toBe(triangles);
     expect(rig.getRoot().listSkins()).toHaveLength(1);
-    const [texture] = rig.getRoot().listTextures();
-    expect(texture.getSize()).toEqual([2048, 2048]);
-    // WebP is what makes 2048 affordable — PNG at this size was 8.1 MB.
-    expect(texture.getMimeType()).toBe("image/webp");
+    for (const texture of rig.getRoot().listTextures()) {
+      expect(texture.getSize()).toEqual([2048, 2048]);
+      // WebP is what makes 2048 affordable — PNG at this size was 8.1 MB.
+      expect(texture.getMimeType()).toBe("image/webp");
+    }
   }, 60_000);
 });

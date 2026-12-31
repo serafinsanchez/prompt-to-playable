@@ -24,10 +24,10 @@ function makeRequest(
   return handler(request, { params: Promise.resolve({ path: segments }) });
 }
 
-function upstreamResponse(body: unknown, status = 200) {
+function upstreamResponse(body: unknown, status = 200, headers: Record<string, string> = {}) {
   return new Response(status === 204 ? null : JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...headers },
   });
 }
 
@@ -50,6 +50,40 @@ describe("meshy proxy route", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [["openapi", "v2", "../v1/balance"]],
+    [["openapi", "v2", "..", "v1", "balance"]],
+    [["", "evil.test", "openapi", "v2", "x"]],
+    [["", "["]], // not a URL at all
+  ])("rejects %j — dot segments and host tricks can't escape the allowlist", async (path) => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await GET(
+      new Request("http://localhost/api/meshy/x", { headers: { "x-meshy-key": "msy_test" } }),
+      { params: Promise.resolve({ path }) },
+    );
+
+    expect(response.status).toBe(404);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["openapi/v1/rigging", "openapi/v1/balance", "openapi/v2"])(
+    "rejects %s — only v2 endpoints are reachable, v1 shuts down 2027-03-15",
+    async (path) => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+
+      const response = await makeRequest(`http://localhost/api/meshy/${path}`, {
+        headers: { "x-meshy-key": "msy_test" },
+      });
+
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ proxyError: "path not allowed" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
   it("rejects a missing x-meshy-key with a clean 401 and never forwards", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
@@ -65,7 +99,7 @@ describe("meshy proxy route", () => {
   });
 
   it("rewrites x-meshy-key to Authorization, strips it, and preserves path + query + body", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(upstreamResponse({ result: "task-1" }));
+    const fetchMock = vi.fn().mockResolvedValue(upstreamResponse({ id: "task-1" }));
     vi.stubGlobal("fetch", fetchMock);
 
     const response = await makeRequest(
@@ -91,11 +125,11 @@ describe("meshy proxy route", () => {
     expect(headers.get("cookie")).toBeNull();
     expect(init.method).toBe("POST");
     expect(init.body).toBe(JSON.stringify({ prompt: "knight" }));
-    expect(await response.json()).toEqual({ result: "task-1" });
+    expect(await response.json()).toEqual({ id: "task-1" });
   });
 
   it("passes Meshy error bodies and statuses through untouched — no proxyError wrap", async () => {
-    const meshyError = { code: "PaymentRequired", message: "Not enough credits" };
+    const meshyError = { code: "insufficient_credits", message: "Not enough credits" };
     const fetchMock = vi.fn().mockResolvedValue(upstreamResponse(meshyError, 402));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -112,19 +146,51 @@ describe("meshy proxy route", () => {
     expect(await response.json()).toEqual(meshyError);
   });
 
+  it("forwards Retry-After, on a 429 and on an unfinished task alike", async () => {
+    const throttled = { code: "rate_limit_exceeded", message: "slow down" };
+    for (const upstream of [
+      upstreamResponse(throttled, 429, { "Retry-After": "30" }),
+      upstreamResponse({ id: "task-1", status: "PENDING" }, 200, { "Retry-After": "30" }),
+    ]) {
+      const { status } = upstream;
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(upstream));
+
+      const response = await makeRequest("http://localhost/api/meshy/openapi/v2/tasks/task-1", {
+        headers: { "x-meshy-key": "msy_test" },
+      });
+
+      expect(response.status).toBe(status);
+      expect(response.headers.get("retry-after")).toBe("30");
+    }
+  });
+
+  it("invents no Retry-After, and passes no other upstream header along", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(upstreamResponse({ id: "task-1" }, 200, { "X-Upstream": "1" })),
+    );
+
+    const response = await makeRequest("http://localhost/api/meshy/openapi/v2/tasks/task-1", {
+      headers: { "x-meshy-key": "msy_test" },
+    });
+
+    expect(response.headers.has("retry-after")).toBe(false);
+    expect(response.headers.has("x-upstream")).toBe(false);
+  });
+
   it("sets Cache-Control: no-store on every response", async () => {
     const fetchMock = vi.fn().mockResolvedValue(upstreamResponse({ result: "ok" }));
     vi.stubGlobal("fetch", fetchMock);
 
     const proxied = await makeRequest(
-      "http://localhost/api/meshy/openapi/v1/retexture/task-1",
+      "http://localhost/api/meshy/openapi/v2/tasks/task-1",
       { headers: { "x-meshy-key": "msy_test" } },
     );
     const rejected = await makeRequest("http://localhost/api/meshy/nope", {
       headers: { "x-meshy-key": "msy_test" },
     });
     const unauthorized = await makeRequest(
-      "http://localhost/api/meshy/openapi/v1/retexture/task-1",
+      "http://localhost/api/meshy/openapi/v2/tasks/task-1",
     );
 
     expect(proxied.headers.get("cache-control")).toBe("no-store");
@@ -137,12 +203,12 @@ describe("meshy proxy route", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const response = await makeRequest(
-      "http://localhost/api/meshy/openapi/v2/text-to-3d/task-1",
+      "http://localhost/api/meshy/openapi/v2/tasks/task-1",
       { method: "DELETE", headers: { "x-meshy-key": "msy_test" } },
     );
 
     expect(fetchMock.mock.calls[0][0]).toBe(
-      "https://api.meshy.ai/openapi/v2/text-to-3d/task-1",
+      "https://api.meshy.ai/openapi/v2/tasks/task-1",
     );
     expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe("DELETE");
     expect(response.status).toBe(204);
@@ -154,7 +220,7 @@ describe("meshy proxy route", () => {
       vi.stubGlobal("fetch", fetchMock);
 
       const response = await makeRequest(
-        "http://localhost/api/meshy/openapi/v2/text-to-3d/task-1",
+        "http://localhost/api/meshy/openapi/v2/tasks/task-1",
         { headers: { "x-meshy-key": "msy_test" } },
       );
 
