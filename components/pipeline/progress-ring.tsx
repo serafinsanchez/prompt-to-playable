@@ -1,8 +1,8 @@
 /**
- * Stage status ring (US-03b, US-06). One SVG, seven visual kinds — each kind
+ * Stage status ring (US-03b, US-06). One SVG, eight visual kinds — each kind
  * gets a distinct GLYPH, not just a color (a11y: state never reads by color
  * alone): pending = hollow, queued = queue bars, running = progress arc,
- * succeeded = tick, failed = cross, backoff = pause bars, queue-full = dots.
+ * succeeded = tick, refused = exclamation mark, failed = cross, backoff = pause bars, queue-full = dots.
  * The accent + soft glow appear ONLY on the running ring (DESIGN.md's single
  * allowed glow). The tick lands with a 220ms scale/opacity entrance — the
  * structural half of the P2 signature moment.
@@ -16,16 +16,15 @@ interface ProgressRingProps {
   kind: RowKind;
   /** 0–100; only the running ring reads it. */
   progress: number;
-  /** Compact rings for the animate group rows. */
-  compact?: boolean;
 }
 
-export function ProgressRing({ kind, progress, compact = false }: ProgressRingProps) {
+export function ProgressRing({ kind, progress }: ProgressRingProps) {
   const stroke = {
     pending: "stroke-border",
     queued: "stroke-muted",
     running: "stroke-accent",
     succeeded: "stroke-success",
+    refused: "stroke-warning",
     failed: "stroke-error",
     backoff: "stroke-warning",
     "queue-full": "stroke-warning",
@@ -36,10 +35,8 @@ export function ProgressRing({ kind, progress, compact = false }: ProgressRingPr
       viewBox="0 0 20 20"
       aria-hidden
       data-ring={kind}
-      className={`${compact ? "size-4" : "size-5"} shrink-0 ${
-        // Low-alpha accent glow, main rings only — five parallel animate
-        // clips must not glow in chorus ("if everything glows, nothing does").
-        kind === "running" && !compact
+      className={`size-5 shrink-0 ${
+        kind === "running"
           ? "[filter:drop-shadow(0_0_5px_color-mix(in_oklch,var(--color-accent)_50%,transparent))]"
           : ""
       } ${kind === "queued" || kind === "queue-full" ? "animate-pulse motion-reduce:animate-none" : ""}`}
@@ -87,6 +84,18 @@ export function ProgressRing({ kind, progress, compact = false }: ProgressRingPr
           strokeLinejoin="round"
           className={`${stroke} origin-center transition-[transform,opacity] duration-(--duration-normal) ease-(--ease-stage) starting:scale-75 starting:opacity-0 motion-reduce:transition-none`}
         />
+      )}
+
+      {kind === "refused" && (
+        // The task landed, the answer was no — same entrance as every other landing.
+        <g
+          strokeWidth="2"
+          strokeLinecap="round"
+          className={`${stroke} origin-center transition-[transform,opacity] duration-(--duration-normal) ease-(--ease-stage) starting:scale-75 starting:opacity-0 motion-reduce:transition-none`}
+        >
+          <line x1="10" y1="6" x2="10" y2="10.5" />
+          <line x1="10" y1="14" x2="10" y2="14" />
+        </g>
       )}
 
       {kind === "failed" && (

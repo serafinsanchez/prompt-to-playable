@@ -7,7 +7,12 @@
  * - No capes/skirts — loose geometry stretches during the emote wave
  *   (the spike knight's cloak is the cautionary tale).
  * - "low-poly" in a prompt does NOT reduce polycount (spike run 1); density
- *   is controlled by the remesh stage, not the prompt.
+ *   comes from the mesh stage's `target_polycount`, not the prompt.
+ *
+ * These eight made the committed gallery and are part of its receipts, so
+ * don't reword them. They say "arms at sides" because they predate
+ * `pose_mode`: a new prompt shouldn't, since the mesh stage now asks for a
+ * t-pose.
  */
 
 export interface GalleryPrompt {

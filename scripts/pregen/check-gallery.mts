@@ -7,16 +7,23 @@
  * - the rig GLB decodes (meshopt) and still carries its textures;
  * - each of the five clip GLBs holds exactly one animation whose channel
  *   target nodes ALL exist in the rig skeleton (zero missing = clips bind);
+ * - walk and run travel along +Z, in the clip files and in the merged download
+ *   (anything else plays as sideways foot slide);
  * - clip durations, flagging the short run loop (~0.77s — strobe QA note).
  *
  * Run: npx tsx scripts/pregen/check-gallery.mts
- * Exits non-zero if any clip fails to bind or any file fails to decode.
+ * Exits non-zero if anything above fails.
  */
 
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { clipYawSpreadDegrees } from "../../lib/glb/facing-bake";
+import {
+  LOCOMOTION_CLIPS,
+  MAX_TRAVEL_YAW_DEGREES,
+  offAxisClips,
+  travelYawDegrees,
+} from "../../lib/glb/gait";
 import { ANIMATION_CLIPS } from "../../lib/meshy/types";
 import { assertValidManifest } from "./manifest";
 import { createGalleryIO } from "./optimize";
@@ -64,8 +71,16 @@ for (const entry of manifest) {
       if (input) duration = Math.max(duration, input.getMax([0])[0] ?? 0);
     }
     if (missing.length > 0) failures += 1;
+
+    let travel = "";
+    if ((LOCOMOTION_CLIPS as readonly string[]).includes(clip)) {
+      const yaw = travelYawDegrees(doc, anim);
+      const offAxis = Math.abs(yaw) > MAX_TRAVEL_YAW_DEGREES;
+      if (offAxis) failures += 1;
+      travel = ` travel=${yaw.toFixed(1)}°${offAxis ? " OFF +Z" : ""}`;
+    }
     clipReports.push(
-      `${clip} ${duration.toFixed(2)}s targets=${String(targets.size)}` +
+      `${clip} ${duration.toFixed(2)}s targets=${String(targets.size)}${travel}` +
         (missing.length > 0 ? ` MISSING=${missing.slice(0, 5).join(",")}` : ""),
     );
   }
@@ -112,13 +127,7 @@ for (const entry of manifest) {
       .filter((mime) => mime !== "image/png" && mime !== "image/jpeg");
     if (badMime.length > 0) gameReadyProblems.push(`non-core texture: ${badMime.join(", ")}`);
 
-    let spread = 0;
-    try {
-      spread = clipYawSpreadDegrees(merged);
-      if (spread > 0.5) gameReadyProblems.push(`yaw spread ${spread.toFixed(2)}°`);
-    } catch (err) {
-      gameReadyProblems.push(`yaw spread check threw: ${String(err)}`);
-    }
+    gameReadyProblems.push(...offAxisClips(merged));
 
     const actualBytes = statSync(diskPath(entry.gameReadyPath)).size;
     if (actualBytes > 8.5 * 1024 * 1024) gameReadyProblems.push(`${String(actualBytes)} bytes > 8.5 MB`);
@@ -130,7 +139,7 @@ for (const entry of manifest) {
       console.log(`${entry.slug}: game-ready FAIL — ${gameReadyProblems.join("; ")}`);
       failures += gameReadyProblems.length;
     } else {
-      console.log(`${entry.slug}: game-ready ok (${names.length} clips, yaw spread ${spread.toFixed(2)}°)`);
+      console.log(`${entry.slug}: game-ready ok (${String(names.length)} clips, walk and run travel along +Z)`);
     }
   }
 }

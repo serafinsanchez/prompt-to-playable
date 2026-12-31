@@ -24,9 +24,9 @@ const ENVIRONMENT_INTENSITY = 0.25;
 
 /**
  * Image-based lighting from three's built-in RoomEnvironment (zero assets,
- * no network). Meshy rigs lose their metallic-roughness map, so their metal
- * needs *something* to reflect — without this, delit basecolors render as
- * flat white (see docs/verification/2026-08-04-param-ab-report.md).
+ * no network). Metal shows only what it reflects, and the gallery's rigs are
+ * all metal as far as glTF knows (see meshy-material.ts); without this they
+ * render as flat white.
  * Lighting only: the background/fog stay untouched.
  */
 function StageEnvironment() {
@@ -57,7 +57,7 @@ function Stage() {
       <fog attach="fog" args={[SCENE_COLOR.background, 5.5, 12]} />
       <StageEnvironment />
 
-      {/* Levels sized for albedo up to 1.0: delit meshy-6 basecolors are near-white,
+      {/* Levels sized for albedo up to 1.0: Meshy's unlit basecolors are near-white,
           and the old hotter rig (spot 750 / key 0.9) clipped them to pure white. */}
       <hemisphereLight args={[SCENE_COLOR.foreground, SCENE_COLOR.background, 0.3]} />
       {/* Warm key from camera-left; the follow cam rests at −Z (US-01b), so the key sits there too. */}

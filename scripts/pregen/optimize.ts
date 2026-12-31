@@ -1,17 +1,17 @@
 /**
  * GLB optimizer — the programmatic @gltf-transform NodeIO pass that turns raw
- * Meshy downloads (~8.9 MB each) into gallery assets that fit the <5s
+ * Meshy downloads (megabytes each) into gallery assets that fit the <5s
  * first-frame budget (docs/ARCHITECTURE.md §1, §5).
  *
  * Two asset kinds, two treatments:
  *
  * - RIG GLB (rendered by the scene): dedup → prune → texture resize to
- *   1024px → meshopt. ~8.9 MB → ~2.4 MB, triangle count untouched.
- * - CLIP GLBs (five per character): the app's clip loader reads only
- *   `gltf.animations[0]` — it never renders them — yet Meshy ships the full
- *   mesh + 6.5 MB texture in every one. Strip geometry, materials, and
- *   textures; keep the named node hierarchy the animation tracks target.
- *   ~8.9 MB → ~35 KB each.
+ *   2048px WebP → meshopt. Triangle count untouched.
+ * - ANIMATE GLB (one per character, five clips): the app reads only its
+ *   animations — it never renders it — yet it carries the full mesh and
+ *   textures too. Split it into one file per clip, so the first frame waits
+ *   for idle alone, and strip geometry, materials, and textures; keep the
+ *   named node hierarchy the animation tracks target. ~35 KB per clip.
  *
  * Codec decision (ARCHITECTURE §5): the budget is the gate, not any specific
  * codec. meshopt + PNG resize already lands a full character (~2.6 MB, first
@@ -28,12 +28,12 @@ import { dedup, meshopt, prune, textureCompress } from "@gltf-transform/function
 import { MeshoptDecoder, MeshoptEncoder } from "meshoptimizer";
 import sharp from "sharp";
 
+import { disposeAnimation } from "../../lib/glb/merge";
 import { ANIMATION_CLIPS, type AnimationClip } from "../../lib/meshy/types";
 
 /**
- * Max texture edge for gallery rigs; raw Meshy textures are 4096×4096 PNG
- * since the refine stage went 4k (2026-08-04). 2048 cashes in that upgrade
- * now that sharp encodes WebP — lossless PNG at 2048 was 8.1 MB, double the
+ * Max texture edge for gallery rigs; API v1 rigs carry 4096×4096 PNGs, v2 rigs what we ask for (2k).
+ * 2048 is affordable because sharp encodes WebP — lossless PNG at 2048 was 8.1 MB, double the
  * 4 MB gallery budget the integration test enforces.
  */
 export const GALLERY_TEXTURE_SIZE = 2048;
@@ -89,7 +89,7 @@ export async function optimizeRigGlb(
 
   // The scene animates via the five clip GLBs; the rig's embedded rest clip
   // is dead weight.
-  for (const animation of document.getRoot().listAnimations()) animation.dispose();
+  for (const animation of document.getRoot().listAnimations()) disposeAnimation(animation);
 
   await document.transform(
     dedup(),
@@ -105,17 +105,20 @@ export async function optimizeRigGlb(
 }
 
 /**
- * Reduce an animation GLB to just its clip: drop meshes, skins, materials,
- * and textures, keep the named nodes the animation's tracks target (three.js
- * binds tracks to the RIG's scene graph by node name at play time).
+ * Reduce an animation GLB to one clip: drop the other clips, meshes, skins,
+ * materials, and textures, keep the named nodes the animation's tracks target
+ * (three.js binds tracks to the RIG's scene graph by node name at play time).
  */
-export async function optimizeClipGlb(io: NodeIO, glb: Uint8Array): Promise<Uint8Array> {
+export async function optimizeClipGlb(io: NodeIO, glb: Uint8Array, index = 0): Promise<Uint8Array> {
   const document = await io.readBinary(glb);
   document.setLogger(SILENT);
   const root = document.getRoot();
 
-  if (root.listAnimations().length === 0) {
-    throw new Error("clip GLB has no animation — refusing to strip it to nothing");
+  if (root.listAnimations().length <= index) {
+    throw new Error(`clip GLB has no animation at index ${String(index)} — refusing to strip it to nothing`);
+  }
+  for (const [i, animation] of root.listAnimations().entries()) {
+    if (i !== index) disposeAnimation(animation);
   }
   for (const node of root.listNodes()) {
     node.setMesh(null);
@@ -132,30 +135,69 @@ export async function optimizeClipGlb(io: NodeIO, glb: Uint8Array): Promise<Uint
   return io.writeBinary(document);
 }
 
+/**
+ * Split Meshy's one animate GLB into five animation-only GLBs. Clips are taken
+ * by position: Meshy promises `action_ids` order, while clip names are library
+ * keys that say nothing about our slots. Any other count means the mapping
+ * would be a guess, so it throws.
+ */
+export async function splitClips(
+  io: NodeIO,
+  glb: Uint8Array,
+): Promise<Record<AnimationClip, Uint8Array>> {
+  const count = (await io.readBinary(glb)).getRoot().listAnimations().length;
+  if (count !== ANIMATION_CLIPS.length) {
+    throw new Error(
+      `animate GLB holds ${String(count)} clips, expected ${String(ANIMATION_CLIPS.length)} (${ANIMATION_CLIPS.join(", ")})`,
+    );
+  }
+  const clips = {} as Record<AnimationClip, Uint8Array>;
+  for (const [index, clip] of ANIMATION_CLIPS.entries()) {
+    clips[clip] = await optimizeClipGlb(io, glb, index);
+  }
+  return clips;
+}
+
+/** Raw downloads: the rig, plus one five-clip GLB (API v2) or one GLB per clip (the v1 spike). */
+export interface RawGlbs {
+  rig: Uint8Array;
+  clips: Uint8Array | Record<AnimationClip, Uint8Array>;
+}
+
 export interface OptimizedCharacter {
   rig: Uint8Array;
   clips: Record<AnimationClip, Uint8Array>;
   polyCount: number;
-  /** Before/after bytes per file, for honest logging. */
-  stats: Record<"rig" | AnimationClip, { bytesIn: number; bytesOut: number }>;
+  /** Before/after bytes, for honest logging. `clips` totals all five. */
+  stats: Record<"rig" | "clips", { bytesIn: number; bytesOut: number }>;
 }
 
 /** Run the full per-character pass: one rig + five clips. */
-export async function optimizeCharacter(
-  io: NodeIO,
-  raw: { rig: Uint8Array; clips: Record<AnimationClip, Uint8Array> },
-): Promise<OptimizedCharacter> {
+export async function optimizeCharacter(io: NodeIO, raw: RawGlbs): Promise<OptimizedCharacter> {
   const { glb: rig, polyCount } = await optimizeRigGlb(io, raw.rig);
-  const stats: OptimizedCharacter["stats"] = {
-    rig: { bytesIn: raw.rig.byteLength, bytesOut: rig.byteLength },
-  } as OptimizedCharacter["stats"];
 
-  const clips = {} as Record<AnimationClip, Uint8Array>;
-  for (const clip of ANIMATION_CLIPS) {
-    clips[clip] = await optimizeClipGlb(io, raw.clips[clip]);
-    stats[clip] = { bytesIn: raw.clips[clip].byteLength, bytesOut: clips[clip].byteLength };
+  let clips: Record<AnimationClip, Uint8Array>;
+  if (raw.clips instanceof Uint8Array) {
+    clips = await splitClips(io, raw.clips);
+  } else {
+    clips = {} as Record<AnimationClip, Uint8Array>;
+    for (const clip of ANIMATION_CLIPS) clips[clip] = await optimizeClipGlb(io, raw.clips[clip]);
   }
-  return { rig, clips, polyCount, stats };
+
+  const rawClips = raw.clips instanceof Uint8Array ? [raw.clips] : Object.values(raw.clips);
+  return {
+    rig,
+    clips,
+    polyCount,
+    stats: {
+      rig: { bytesIn: raw.rig.byteLength, bytesOut: rig.byteLength },
+      clips: { bytesIn: totalBytes(rawClips), bytesOut: totalBytes(Object.values(clips)) },
+    },
+  };
+}
+
+function totalBytes(files: Uint8Array[]): number {
+  return files.reduce((sum, file) => sum + file.byteLength, 0);
 }
 
 export function formatBytes(bytes: number): string {

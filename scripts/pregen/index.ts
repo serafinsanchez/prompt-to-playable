@@ -8,12 +8,8 @@
  *   npm run pregen                LIVE generation of every prompt not already
  *                                 in the manifest. Needs MESHY_API_KEY in the
  *                                 environment (local only — never deployed,
- *                                 docs/ARCHITECTURE.md §4 Secrets). ~55
- *                                 credits per character. TASK-06b owns this.
- *   npm run pregen -- --test      Zero-credit smoke against Meshy test mode.
- *                                 Note: the test-mode dummy mesh fails rig
- *                                 pose estimation, so this exercises
- *                                 preview → refine → remesh only.
+ *                                 ARCHITECTURE.md §4 Secrets). 36
+ *                                 credits per character.
  *
  * Crashed live runs resume for free: every pipeline snapshot is persisted to
  * .pregen/runs/<slug>.json (versioned via lib/meshy/storage), so a restart
@@ -26,7 +22,7 @@ import { join } from "node:path";
 import { createMeshyClient } from "../../lib/meshy/client";
 import { loadRun, saveRun, type StorageAdapter } from "../../lib/meshy/storage";
 import { createDirectTransport } from "../../lib/meshy/transport";
-import type { PipelineRun } from "../../lib/meshy/types";
+import { TOTAL_CREDITS, type PipelineRun } from "../../lib/meshy/types";
 import {
   readManifest,
   receiptsFromRun,
@@ -40,7 +36,6 @@ import { createGalleryIO, formatBytes, optimizeCharacter } from "./optimize";
 import { GALLERY_PROMPTS, type GalleryPrompt } from "./prompts";
 import { generateCharacter, type RunnerDeps } from "./runner";
 
-const TEST_MODE_KEY = "msy_dummy_api_key_for_test_mode_12345678";
 const SPIKE_DIR = join(process.cwd(), "spike-output");
 const GALLERY_DIR = join(process.cwd(), "public", "gallery");
 /** Local scratch — gitignored. Task ids live here between crashed runs. */
@@ -49,7 +44,6 @@ const STATE_DIR = join(process.cwd(), ".pregen", "runs");
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const offline = args.includes("--offline");
-  const testMode = args.includes("--test");
 
   if (offline) {
     console.log("offline mode: rebuilding gallery from spike-output/ (no network, no credits)");
@@ -62,17 +56,14 @@ async function main(): Promise<void> {
     return;
   }
 
-  const apiKey = testMode ? TEST_MODE_KEY : (process.env.MESHY_API_KEY ?? "");
+  const apiKey = process.env.MESHY_API_KEY ?? "";
   if (apiKey === "") {
     console.error(
-      "MESHY_API_KEY is not set. Export it for a live run (~55 credits/character),\n" +
-        "or use `npm run pregen -- --offline` / `--test` for the zero-credit paths.",
+      `MESHY_API_KEY is not set. Export it for a live run (${String(TOTAL_CREDITS)} credits/character),\n` +
+        "or use `npm run pregen -- --offline`, which costs nothing.",
     );
     process.exitCode = 1;
     return;
-  }
-  if (testMode) {
-    console.log("test mode: zero credits; expect the pipeline to stop at rig (dummy mesh fails pose estimation)");
   }
 
   const client = createMeshyClient(createDirectTransport({ apiKey }));
@@ -116,6 +107,9 @@ async function main(): Promise<void> {
     for (const [name, { bytesIn, bytesOut }] of Object.entries(optimized.stats)) {
       console.log(`  ${name.padEnd(6)} ${formatBytes(bytesIn).padStart(9)} → ${formatBytes(bytesOut)}`);
     }
+    if (raw.run.discardedCredits) {
+      console.log(`  plus ${String(raw.run.discardedCredits)} credits on a mesh that couldn't be rigged (not in the receipt)`);
+    }
 
     const paths = writeCharacterFiles(GALLERY_DIR, spec.slug, optimized);
     const entry: GalleryEntry = {
@@ -128,7 +122,7 @@ async function main(): Promise<void> {
     };
     manifest = upsertEntry(manifest, entry);
     writeManifest(GALLERY_DIR, manifest);
-    console.log(`  manifest: upserted "${spec.slug}" (${String(entry.creditTotal)} credits, ${String(entry.generationSeconds)}s active)`);
+    console.log(`  manifest: upserted "${spec.slug}" (${String(entry.creditTotal)} credits, ${String(entry.generationSeconds)}s)`);
 
     // The entry is safely in the gallery — drop the scratch state so a future
     // run doesn't resume a finished pipeline.
@@ -155,7 +149,7 @@ async function attemptCharacter(
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error(`[${spec.slug}] attempt ${String(attempt)}/2 failed: ${message}`);
-      if (attempt === 2) console.error(`[${spec.slug}] dropped (failed tasks auto-refund)`);
+      if (attempt === 2) console.error(`[${spec.slug}] dropped (Meshy refunds failed tasks; finished ones stay paid for)`);
     }
   }
   return null;

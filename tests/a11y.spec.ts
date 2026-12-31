@@ -1,6 +1,8 @@
 import { test, expect, Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { createEmptyRun } from '../lib/meshy/pipeline';
 import { STORAGE_KEY as RUN_STORAGE_KEY, STORAGE_VERSION } from '../lib/meshy/storage';
+import { PIPELINE_STAGES, STAGE_CREDITS, type PipelineRun, type RigCheck } from '../lib/meshy/types';
 
 // Edit this list to cover your key routes.
 const ROUTES = ['/'];
@@ -75,174 +77,111 @@ for (const route of ROUTES) {
   }
 }
 
-// US-08: the lightbox only exists after a click, so the route-level scans
-// above never see it. Seed a run with two landed mesh stages, open the dialog,
-// and scan the page in that state.
-const LIGHTBOX_VIEWPORTS = [
+// The lightbox, the mesh gate, and the completion card only exist mid- or
+// post-run, so the route-level scans above never see them. Seed a run into
+// each state and scan the page there.
+const STATE_VIEWPORTS = [
   { name: 'mobile', width: 375, height: 667 },
   { name: 'desktop', width: 1280, height: 720 },
 ];
 
-for (const viewport of LIGHTBOX_VIEWPORTS) {
-  test(`a11y: artifact lightbox @ ${viewport.name}`, async ({ page }) => {
-    const now = Date.now();
-    const stage = (id: string, credits: number) => ({
+const FIXTURE_PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGO48kIbK2IYWhIAvMl5wfWTQdgAAAAASUVORK5CYII=';
+
+const BIPED: RigCheck = {
+  riggable: true,
+  animatable: true,
+  animation_type: 'biped',
+  reasons: [],
+};
+
+/** A run with its first `landed` stages succeeded and the rest pending. */
+function seededRun(
+  status: PipelineRun['status'],
+  landed: number,
+  rigCheck: RigCheck = BIPED,
+): PipelineRun {
+  const completedAt = Date.now() - 60_000;
+  const startedAt = completedAt - 360_000;
+  const run = createEmptyRun('a bronze knight with a tower shield');
+  PIPELINE_STAGES.slice(0, landed).forEach((stage, index) => {
+    Object.assign(run.stages[stage], {
       status: 'succeeded',
-      taskId: id,
+      taskId: `${stage}-task`,
       progress: 100,
-      precedingTasks: null,
-      creditCost: credits,
-      modelUrl: `https://assets.meshy.test/${id}.glb`,
-      thumbnailUrl:
-        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGO48kIbK2IYWhIAvMl5wfWTQdgAAAAASUVORK5CYII=',
-      startedAt: now - 300_000,
-      completedAt: now - 218_000,
-      error: null,
+      creditCost: STAGE_CREDITS[stage],
+      modelUrl: stage === 'check' ? null : `https://assets.meshy.test/${stage}.glb`,
+      thumbnailUrl: stage === 'mesh' || stage === 'texture' ? FIXTURE_PNG : null,
+      rigCheck: stage === 'check' ? rigCheck : null,
+      startedAt: startedAt + index * 30_000,
+      completedAt: startedAt + index * 30_000 + 25_000,
     });
-    const pending = (id: string) => ({
-      stage: id,
-      status: 'pending',
-      taskId: null,
-      progress: 0,
-      precedingTasks: null,
-      creditCost: null,
-      modelUrl: null,
-      thumbnailUrl: null,
-      startedAt: null,
-      completedAt: null,
-      error: null,
-    });
-    const run = {
-      prompt: 'a bronze knight with a tower shield',
-      status: 'running',
-      stages: {
-        preview: { ...pending('preview'), ...stage('preview-0001', 20) },
-        refine: { ...pending('refine'), ...stage('refine-0002', 10) },
-        remesh: pending('remesh'),
-        rig: pending('rig'),
-        'animate:idle': pending('animate:idle'),
-        'animate:walk': pending('animate:walk'),
-        'animate:run': pending('animate:run'),
-        'animate:jump': pending('animate:jump'),
-        'animate:emote': pending('animate:emote'),
-      },
-      startedAt: now - 300_000,
-      completedAt: null,
-      creditsSpent: 30,
-      waitingForQueue: false,
-      rateLimitBackoffMs: null,
-      nextPollAt: null,
-    };
-
-    await page.addInitScript(
-      ([key, envelope]) => {
-        window.localStorage.setItem(key, envelope);
-      },
-      [RUN_STORAGE_KEY, JSON.stringify({ version: STORAGE_VERSION, run })] as const,
-    );
-
-    await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    await page.goto('/');
-    await page.waitForLoadState('networkidle');
-
-    await page.getByTestId('enlarge-preview').click();
-    await expect(page.getByTestId('artifact-lightbox')).toBeVisible();
-
-    const results = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-      .analyze();
-
-    if (results.violations.length > 0) {
-      console.error(
-        `\n❌ a11y violations with the lightbox open @ ${viewport.name}:\n` +
-          JSON.stringify(results.violations, null, 2),
-      );
-    }
-
-    expect(results.violations).toEqual([]);
   });
+  return {
+    ...run,
+    status,
+    startedAt,
+    completedAt: status === 'succeeded' ? completedAt : null,
+    creditsSpent: PIPELINE_STAGES.slice(0, landed).reduce((sum, id) => sum + STAGE_CREDITS[id], 0),
+  };
 }
 
-// US-09: the completion card (playground CTA included) only renders for a
-// succeeded run — seed one and scan the page in that state.
-for (const viewport of LIGHTBOX_VIEWPORTS) {
+async function setupRun(
+  page: Page,
+  run: PipelineRun,
+  viewport: { width: number; height: number },
+) {
+  await page.addInitScript(
+    ([key, envelope]) => {
+      window.localStorage.setItem(key, envelope);
+    },
+    [RUN_STORAGE_KEY, JSON.stringify({ version: STORAGE_VERSION, run })] as const,
+  );
+  await setup(page, '/', viewport);
+}
+
+async function expectAxeClean(page: Page, state: string) {
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+
+  if (results.violations.length > 0) {
+    console.error(`\n❌ a11y violations: ${state}:\n` + JSON.stringify(results.violations, null, 2));
+  }
+
+  expect(results.violations).toEqual([]);
+}
+
+for (const viewport of STATE_VIEWPORTS) {
+  test(`a11y: artifact lightbox @ ${viewport.name}`, async ({ page }) => {
+    await setupRun(page, seededRun('running', 3), viewport);
+
+    await page.getByTestId('enlarge-mesh').click();
+    await expect(page.getByTestId('artifact-lightbox')).toBeVisible();
+
+    await expectAxeClean(page, `lightbox open @ ${viewport.name}`);
+  });
+
+  // The mesh gate only exists on a paused run, and its two verdicts render
+  // different text colors and buttons.
+  for (const riggable of [true, false]) {
+    const verdict = riggable ? 'riggable' : 'refused';
+    test(`a11y: mesh gate, ${verdict} @ ${viewport.name}`, async ({ page }) => {
+      await setupRun(page, seededRun('awaiting-review', 2, { ...BIPED, riggable }), viewport);
+      await expect(page.getByTestId('mesh-gate')).toBeVisible();
+      await expectAxeClean(page, `mesh gate, ${verdict} @ ${viewport.name}`);
+    });
+  }
+
+  // US-09: the completion card (playground CTA included) only renders for a
+  // succeeded run.
   test(`a11y: completion card @ ${viewport.name}`, async ({ page }) => {
-    const now = Date.now();
-    const completedAt = now - 60_000;
-    const startedAt = completedAt - 360_000;
-    const glb: Record<string, string> = {
-      rig: '/gallery/goblin-scout/rig.f4e1834c.glb',
-      'animate:idle': '/gallery/goblin-scout/idle.ce259443.glb',
-      'animate:walk': '/gallery/goblin-scout/walk.eaf2f2b2.glb',
-      'animate:run': '/gallery/goblin-scout/run.ca988cf8.glb',
-      'animate:jump': '/gallery/goblin-scout/jump.7dc8c128.glb',
-      'animate:emote': '/gallery/goblin-scout/emote.f590fd73.glb',
-    };
-    const stages = Object.fromEntries(
-      [
-        'preview',
-        'refine',
-        'remesh',
-        'rig',
-        'animate:idle',
-        'animate:walk',
-        'animate:run',
-        'animate:jump',
-        'animate:emote',
-      ].map((stage, index) => [
-        stage,
-        {
-          stage,
-          status: 'succeeded',
-          taskId: `${stage}-task`,
-          progress: 100,
-          precedingTasks: null,
-          creditCost: index === 0 ? 20 : 5,
-          modelUrl: glb[stage] ?? null,
-          startedAt: startedAt + index * 30_000,
-          completedAt: startedAt + index * 30_000 + 25_000,
-          error: null,
-        },
-      ]),
-    );
-    const run = {
-      prompt: 'a bronze knight with a tower shield',
-      status: 'succeeded',
-      stages,
-      startedAt,
-      completedAt,
-      creditsSpent: 55,
-      waitingForQueue: false,
-      rateLimitBackoffMs: null,
-      nextPollAt: null,
-    };
-
-    await page.addInitScript(
-      ([key, envelope]) => {
-        window.localStorage.setItem(key, envelope);
-      },
-      [RUN_STORAGE_KEY, JSON.stringify({ version: STORAGE_VERSION, run })] as const,
-    );
-
-    await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    await setupRun(page, seededRun('succeeded', 5), viewport);
     await expect(page.getByTestId('playground-cta')).toBeVisible();
     // Let the card's entrance fade finish — axe's contrast check reads
     // mid-transition opacity as a real violation.
     await expect(page.getByTestId('completion')).toHaveCSS('opacity', '1');
 
-    const results = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-      .analyze();
-
-    if (results.violations.length > 0) {
-      console.error(
-        `\n❌ a11y violations on the completion card @ ${viewport.name}:\n` +
-          JSON.stringify(results.violations, null, 2),
-      );
-    }
-
-    expect(results.violations).toEqual([]);
+    await expectAxeClean(page, `completion card @ ${viewport.name}`);
   });
 }

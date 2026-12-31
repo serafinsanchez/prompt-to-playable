@@ -7,23 +7,20 @@
  */
 
 import { proxiedAssetUrl } from "../../lib/meshy/assets";
-import {
-  ANIMATION_CLIPS,
-  type AnimationClip,
-  type PipelineRun,
-} from "../../lib/meshy/types";
+import type { PipelineRun } from "../../lib/meshy/types";
 import type { CharacterSource } from "../scene/clip-binding";
+import { creditCount } from "./stage-meta";
 
 /** Meshy keeps result assets ~3 days; past this the signed URLs 403. */
 export const ASSET_EXPIRY_MS = 3 * 24 * 60 * 60 * 1000;
 
 /**
- * Meshy's Text to 3D playground. Its form state ignores URL params entirely
- * (verified against production in the CLI's --playground work) — the prompt
- * travels via clipboard, never the URL.
+ * Meshy's API playground, at its front door: per-endpoint pages move when the
+ * API does. Its form state ignores URL params entirely (verified against
+ * production in the CLI's --playground work) — the prompt travels via
+ * clipboard, never the URL.
  */
-export const PLAYGROUND_URL =
-  "https://www.meshy.ai/api-playground/text-to-3d/preview";
+export const PLAYGROUND_URL = "https://www.meshy.ai/api-playground";
 
 const SLUG_MAX_LENGTH = 40;
 
@@ -39,29 +36,24 @@ export function promptSlug(prompt: string): string {
 }
 
 /**
- * The run's character for the stage: rig GLB + all five clip GLBs. Null if
- * any URL is missing — a partial character can't bind (clip-binding throws
- * on missing clips), so the play affordance simply doesn't appear.
+ * The run's character for the stage. Meshy's animate GLB is the whole
+ * character (same mesh, textures and rest pose as the rig GLB) plus all five
+ * clips, so it fills both slots and the browser downloads it once. Null when
+ * it's missing: no clips, no play affordance.
  */
 export function generatedCharacterSource(run: PipelineRun): CharacterSource | null {
-  const rig = run.stages.rig.modelUrl;
-  if (rig === null) return null;
-
-  const clips: Partial<Record<AnimationClip, string>> = {};
-  for (const clip of ANIMATION_CLIPS) {
-    const url = run.stages[`animate:${clip}`].modelUrl;
-    if (url === null) return null;
-    // State holds raw signed URLs (isomorphic — Node pregen fetches them);
-    // the browser loader needs the same-origin proxy form (CORS).
-    clips[clip] = proxiedAssetUrl(url);
-  }
-  return { rig: proxiedAssetUrl(rig), clips: clips as Record<AnimationClip, string> };
+  const character = run.stages.animate.modelUrl;
+  if (character === null) return null;
+  // State holds raw signed URLs (isomorphic — Node pregen fetches them);
+  // the browser loader needs the same-origin proxy form (CORS).
+  const url = proxiedAssetUrl(character);
+  return { rig: url, clips: url };
 }
 
 export interface DownloadEntry {
   /** Short mono label for the popover row. */
   label: string;
-  /** The distinguishing part, shown in the row ("rig.glb", "idle.glb"). */
+  /** The distinguishing part, shown in the row ("character.glb", "rig.glb"). */
   shortName: string;
   /** Suggested filename (browsers honor `download` same-origin only). */
   filename: string;
@@ -69,35 +61,22 @@ export interface DownloadEntry {
 }
 
 /**
- * Rig first — it is "the" download (spec CONTEXT) — then the five clip GLBs.
- * Stages that never produced a URL are omitted rather than rendered broken.
+ * The complete character first: mesh, textures, skeleton and all five clips
+ * in one file. Then the bare rig, for people bringing their own clips. Stages that never produced a URL are omitted rather than
+ * rendered broken.
  */
 export function downloadPlan(run: PipelineRun): DownloadEntry[] {
   const slug = promptSlug(run.prompt);
-  const plan: DownloadEntry[] = [];
-
-  const rig = run.stages.rig.modelUrl;
-  if (rig !== null) {
-    plan.push({
-      label: "the character",
-      shortName: "rig.glb",
-      filename: `${slug}-rig.glb`,
-      // Proxy form: same-origin, which is also what makes `download` honored.
-      url: proxiedAssetUrl(rig),
-    });
-  }
-  for (const clip of ANIMATION_CLIPS) {
-    const url = run.stages[`animate:${clip}`].modelUrl;
-    if (url !== null) {
-      plan.push({
-        label: `${clip} clip`,
-        shortName: `${clip}.glb`,
-        filename: `${slug}-${clip}.glb`,
-        url: proxiedAssetUrl(url),
-      });
-    }
-  }
-  return plan;
+  const files = [
+    { label: "with five clips", shortName: "character.glb", url: run.stages.animate.modelUrl },
+    { label: "no clips", shortName: "rig.glb", url: run.stages.rig.modelUrl },
+  ];
+  return files.flatMap(({ label, shortName, url }) =>
+    url === null
+      ? []
+      : // Proxy form: same-origin, which is also what makes `download` honored.
+        [{ label, shortName, filename: `${slug}-${shortName}`, url: proxiedAssetUrl(url) }],
+  );
 }
 
 /** True once the run's assets are past Meshy's ~3-day retention window. */
@@ -105,9 +84,9 @@ export function runAssetsExpired(run: PipelineRun, now: number): boolean {
   return run.completedAt !== null && now - run.completedAt > ASSET_EXPIRY_MS;
 }
 
-/** "55 credits. 6 minutes. Yours." — the payoff line (DESIGN.md voice). */
+/** "36 credits. 6 minutes. Yours." — the payoff line (DESIGN.md voice). */
 export function completionReceipt(run: PipelineRun): string {
-  const credits = `${run.creditsSpent} credit${run.creditsSpent === 1 ? "" : "s"}`;
+  const credits = creditCount(run.creditsSpent);
   if (run.startedAt === null || run.completedAt === null) {
     return `${credits}. Yours.`;
   }

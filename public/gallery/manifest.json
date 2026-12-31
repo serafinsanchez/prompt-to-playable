@@ -24,8 +24,8 @@
       "animate:emote": 3
     },
     "polyCount": 29015,
-    "gameReadyPath": "/gallery/knight/character.d5e76e38.glb",
-    "gameReadySizeBytes": 3256912
+    "gameReadyPath": "/gallery/knight/character.13b55252.glb",
+    "gameReadySizeBytes": 3167120
   },
   {
     "slug": "robot-butler",
@@ -52,8 +52,8 @@
       "animate:emote": 3
     },
     "polyCount": 58814,
-    "gameReadyPath": "/gallery/robot-butler/character.5d6d0101.glb",
-    "gameReadySizeBytes": 3396956
+    "gameReadyPath": "/gallery/robot-butler/character.53cc0eda.glb",
+    "gameReadySizeBytes": 3307168
   },
   {
     "slug": "goblin-scout",
@@ -80,8 +80,8 @@
       "animate:emote": 3
     },
     "polyCount": 55494,
-    "gameReadyPath": "/gallery/goblin-scout/character.15fe036d.glb",
-    "gameReadySizeBytes": 3161912
+    "gameReadyPath": "/gallery/goblin-scout/character.6440fa01.glb",
+    "gameReadySizeBytes": 3073084
   },
   {
     "slug": "astronaut",
@@ -108,8 +108,8 @@
       "animate:emote": 3
     },
     "polyCount": 56800,
-    "gameReadyPath": "/gallery/astronaut/character.298105b8.glb",
-    "gameReadySizeBytes": 3108416
+    "gameReadyPath": "/gallery/astronaut/character.60c73742.glb",
+    "gameReadySizeBytes": 3018632
   },
   {
     "slug": "shield-maiden",
@@ -136,8 +136,8 @@
       "animate:emote": 3
     },
     "polyCount": 56383,
-    "gameReadyPath": "/gallery/shield-maiden/character.de4d317a.glb",
-    "gameReadySizeBytes": 3577172
+    "gameReadyPath": "/gallery/shield-maiden/character.585e8cf5.glb",
+    "gameReadySizeBytes": 3487388
   },
   {
     "slug": "street-samurai",
@@ -164,8 +164,8 @@
       "animate:emote": 3
     },
     "polyCount": 56796,
-    "gameReadyPath": "/gallery/street-samurai/character.727c00dc.glb",
-    "gameReadySizeBytes": 3178376
+    "gameReadyPath": "/gallery/street-samurai/character.6d67dd34.glb",
+    "gameReadySizeBytes": 3088596
   },
   {
     "slug": "clockwork-puppet",
@@ -192,8 +192,8 @@
       "animate:emote": 3
     },
     "polyCount": 55805,
-    "gameReadyPath": "/gallery/clockwork-puppet/character.707b92a7.glb",
-    "gameReadySizeBytes": 3424024
+    "gameReadyPath": "/gallery/clockwork-puppet/character.bee10ea0.glb",
+    "gameReadySizeBytes": 3334236
   },
   {
     "slug": "desert-ranger",
@@ -220,7 +220,7 @@
       "animate:emote": 3
     },
     "polyCount": 53720,
-    "gameReadyPath": "/gallery/desert-ranger/character.aaa21852.glb",
-    "gameReadySizeBytes": 2761128
+    "gameReadyPath": "/gallery/desert-ranger/character.891b1e5a.glb",
+    "gameReadySizeBytes": 2671796
   }
 ]

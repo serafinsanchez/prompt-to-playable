@@ -10,6 +10,6 @@
 ## Learned Workspace Facts
 
 - Next.js App Router + React Three Fiber + Tailwind v4 on Vercel; no database, no auth — the only persistence is Meshy task ids in `localStorage` and the visitor's API key in `sessionStorage`.
-- Meshy API is CORS-blocked from browsers by design: all calls go through the `app/api/meshy/[...path]` passthrough proxy (path-allowlisted, key header rewritten, nothing stored). Text to 3D is v2, every other endpoint v1; full behavior reference in `llms-full.txt` (Meshy's published docs dump) and https://docs.meshy.ai.
+- Meshy API is CORS-blocked from browsers by design: all calls go through the `app/api/meshy/[...path]` passthrough proxy (path-allowlisted, key header rewritten, nothing stored). Every Meshy call is API v2 (`openapi/v2/*`). Behavior reference: https://docs.meshy.ai; `llms-full.txt` is Meshy's own v2 docs dump, fetched 2026-12-31 from https://docs.meshy.ai/api/v2/llms-full.txt; the site wins if they differ.
 
 <!-- Add only durable, high-signal facts (not one-off debugging). Exclude secrets. -->

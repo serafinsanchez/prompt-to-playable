@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createEmptyRun } from "../../../lib/meshy/pipeline";
-import { ANIMATION_CLIPS, PIPELINE_STAGES, STAGE_CREDITS } from "../../../lib/meshy/types";
+import { ANIMATION_CLIPS, PIPELINE_STAGES, STAGE_CREDITS, TOTAL_CREDITS } from "../../../lib/meshy/types";
+import { offAxisClips } from "../../../lib/glb/gait";
 import {
   galleryEntryErrors,
   hashedGlbName,
@@ -16,6 +17,8 @@ import {
   writeManifest,
   type GalleryEntry,
 } from "../manifest";
+import { KNIGHT_RECEIPTS } from "../offline";
+import { createGalleryIO } from "../optimize";
 
 const tempDirs: string[] = [];
 function tempDir(): string {
@@ -35,7 +38,7 @@ function validEntry(overrides: Partial<GalleryEntry> = {}): GalleryEntry {
     clipPaths: Object.fromEntries(
       ANIMATION_CLIPS.map((clip) => [clip, `/gallery/knight/${clip}.12345678.glb`]),
     ) as GalleryEntry["clipPaths"],
-    creditTotal: 55,
+    creditTotal: TOTAL_CREDITS,
     generationSeconds: 431,
     stageCredits: { ...STAGE_CREDITS },
     polyCount: 29015,
@@ -64,9 +67,19 @@ describe("galleryEntryErrors", () => {
     expect(galleryEntryErrors(extraStage).join()).toContain('unknown key "bonus"');
   });
 
+  it("accepts a v1 receipt whole, but never a mix of the two stage lists", () => {
+    expect(galleryEntryErrors(validEntry({ ...KNIGHT_RECEIPTS }))).toEqual([]);
+
+    const mixed = validEntry({ stageCredits: { ...KNIGHT_RECEIPTS.stageCredits, mesh: 5 }, creditTotal: 60 });
+    expect(galleryEntryErrors(mixed).join()).toContain('unknown key "mesh"');
+
+    const partial = validEntry({ ...KNIGHT_RECEIPTS, stageCredits: { preview: 20 } });
+    expect(galleryEntryErrors(partial).join()).toContain('stageCredits is missing "refine"');
+  });
+
   it("enforces the receipt invariant: creditTotal equals the stage sum", () => {
-    expect(galleryEntryErrors(validEntry({ creditTotal: 54 })).join()).toContain(
-      "creditTotal 54 != sum of stageCredits 55",
+    expect(galleryEntryErrors(validEntry({ creditTotal: 35 })).join()).toContain(
+      "creditTotal 35 != sum of stageCredits 36",
     );
   });
 });
@@ -80,27 +93,32 @@ describe("manifestErrors", () => {
 });
 
 describe("receiptsFromRun", () => {
-  it("sums real stage credits and counts the parallel animate group once", () => {
+  it("sums real stage credits and stage times", () => {
     const run = createEmptyRun("a knight");
     run.status = "succeeded";
-    let t = 0;
-    for (const stage of PIPELINE_STAGES) {
-      const state = run.stages[stage];
-      state.status = "succeeded";
-      state.creditCost = STAGE_CREDITS[stage];
-      state.startedAt = stage.startsWith("animate:") ? 100_000 : t;
-      // linear stages take 10s each; clips take 3–7s, longest 7s
-      state.completedAt =
-        state.startedAt + (stage.startsWith("animate:") ? 3000 + 1000 * (t % 5) : 10_000);
-      t += 10_000;
+    for (const [i, stage] of PIPELINE_STAGES.entries()) {
+      Object.assign(run.stages[stage], {
+        status: "succeeded",
+        creditCost: STAGE_CREDITS[stage],
+        startedAt: i * 20_000,
+        completedAt: i * 20_000 + 10_000, // the gaps between stages don't count
+      });
     }
-    run.stages["animate:emote"].completedAt = 100_000 + 7000;
 
-    const receipts = receiptsFromRun(run);
-    expect(receipts.creditTotal).toBe(55);
-    expect(receipts.stageCredits.preview).toBe(20);
-    // 4 linear stages × 10s + longest clip 7s
-    expect(receipts.generationSeconds).toBe(47);
+    expect(receiptsFromRun(run)).toEqual({
+      creditTotal: 36,
+      generationSeconds: 50,
+      stageCredits: { mesh: 5, check: 1, texture: 10, rig: 5, animate: 15 },
+    });
+  });
+
+  it("prices the character that shipped, not a mesh discarded on the way", () => {
+    const run = createEmptyRun("a knight");
+    for (const stage of PIPELINE_STAGES) {
+      Object.assign(run.stages[stage], { creditCost: STAGE_CREDITS[stage], startedAt: 0, completedAt: 1000 });
+    }
+    run.discardedCredits = 6;
+    expect(receiptsFromRun(run).creditTotal).toBe(36);
   });
 
   it("refuses an incomplete run rather than fabricating receipts", () => {
@@ -165,4 +183,14 @@ describe("committed gallery", () => {
       expect(rigBytes).toBeLessThan(4 * 1024 * 1024);
     }
   });
+
+  it("every download's walk and run travel the way the character faces", async () => {
+    const io = await createGalleryIO();
+    for (const entry of readManifest(galleryDir)) {
+      const path = entry.gameReadyPath;
+      if (path === undefined) throw new Error(`${entry.slug} has no game-ready file`);
+      const document = await io.read(join(process.cwd(), "public", path));
+      expect(offAxisClips(document), entry.slug).toEqual([]);
+    }
+  }, 30_000);
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { galleryEntryErrors, type GalleryEntry } from "../manifest";
 
+// A v1 receipt on purpose: that's what every committed game-ready entry carries.
 const BASE: GalleryEntry = {
   slug: "knight",
   prompt: "a knight",

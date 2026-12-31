@@ -30,8 +30,8 @@ function runWith(
 }
 
 describe("MESH_STAGES", () => {
-  it("is exactly the three mesh stages in pipeline order", () => {
-    expect(MESH_STAGES).toEqual(["preview", "refine", "remesh"]);
+  it("is exactly the two mesh stages in pipeline order", () => {
+    expect(MESH_STAGES).toEqual(["mesh", "texture"]);
   });
 });
 
@@ -41,39 +41,44 @@ describe("meshArtifacts", () => {
   });
 
   it("returns only succeeded mesh stages, in pipeline order", () => {
-    // remesh listed first to prove the output is not insertion-ordered.
-    const run = runWith({ remesh: { credits: 5 }, preview: { credits: 20 } });
-    expect(meshArtifacts(run).map((a) => a.stage)).toEqual(["preview", "remesh"]);
+    // texture listed first to prove the output is not insertion-ordered.
+    const run = runWith({ texture: { credits: 10 }, mesh: { credits: 5 } });
+    expect(meshArtifacts(run).map((a) => a.stage)).toEqual(["mesh", "texture"]);
   });
 
-  it("excludes rig and animate stages even when they succeed", () => {
-    const run = runWith({ preview: { credits: 20 }, rig: { credits: 5 }, "animate:idle": { credits: 3 } });
-    expect(meshArtifacts(run).map((a) => a.stage)).toEqual(["preview"]);
+  it("excludes check, rig and animate stages even when they succeed", () => {
+    const run = runWith({
+      mesh: { credits: 5 },
+      check: { credits: 1 },
+      rig: { credits: 5 },
+      animate: { credits: 15 },
+    });
+    expect(meshArtifacts(run).map((a) => a.stage)).toEqual(["mesh"]);
   });
 
   it("excludes a succeeded stage with no model URL", () => {
-    const run = runWith({ preview: { credits: 20 } });
-    run.stages.refine.status = "succeeded";
-    run.stages.refine.modelUrl = null;
-    expect(meshArtifacts(run).map((a) => a.stage)).toEqual(["preview"]);
+    const run = runWith({ mesh: { credits: 5 } });
+    run.stages.texture.status = "succeeded";
+    run.stages.texture.modelUrl = null;
+    expect(meshArtifacts(run).map((a) => a.stage)).toEqual(["mesh"]);
   });
 
   it("carries the row's own meta string so caption and row cannot drift", () => {
-    const [artifact] = meshArtifacts(runWith({ refine: { credits: 10 } }));
+    const [artifact] = meshArtifacts(runWith({ texture: { credits: 10 } }));
     expect(artifact.meta).toBe("10c · 1:22");
-    expect(artifact.label).toBe("refine");
+    expect(artifact.label).toBe("texture");
   });
 
   it("proxies the model URL and leaves the thumbnail URL raw", () => {
-    const [artifact] = meshArtifacts(runWith({ preview: { credits: 20 } }));
+    const [artifact] = meshArtifacts(runWith({ mesh: { credits: 5 } }));
     expect(artifact.modelUrl).toBe(
-      "/api/meshy-asset?url=https%3A%2F%2Fassets.meshy.ai%2Fpreview.glb",
+      "/api/meshy-asset?url=https%3A%2F%2Fassets.meshy.ai%2Fmesh.glb",
     );
-    expect(artifact.imageUrl).toBe("https://assets.meshy.ai/preview.png");
+    expect(artifact.imageUrl).toBe("https://assets.meshy.ai/mesh.png");
   });
 
   it("reports a null image when the stage has no thumbnail", () => {
-    const [artifact] = meshArtifacts(runWith({ preview: { credits: 20, thumb: null } }));
+    const [artifact] = meshArtifacts(runWith({ mesh: { credits: 5, thumb: null } }));
     expect(artifact.imageUrl).toBeNull();
   });
 
@@ -81,7 +86,7 @@ describe("meshArtifacts", () => {
     // The lightbox puts imageUrl straight into an <img src>. A .glb there
     // renders a broken-image icon; null routes to the snapshot path instead.
     const artifacts = meshArtifacts(
-      runWith({ preview: { credits: 20, thumb: null }, refine: { credits: 10 } }),
+      runWith({ mesh: { credits: 5, thumb: null }, texture: { credits: 10 } }),
     );
     expect(artifacts).toHaveLength(2);
     for (const artifact of artifacts) {

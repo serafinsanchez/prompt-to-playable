@@ -2,14 +2,28 @@
  * Merge a rigged character with its five animation documents into one
  * game-ready document: five named clips on one mesh/skin/skeleton.
  *
- * Isomorphic — no Node-only imports; runs in the pregen script and in the
- * browser's lazy merge chunk. Proven offline in scripts/spike-merge-clips.mjs
- * (2026-08-04): Meshy bone names match across every output of one character,
- * so retargeting is a by-name channel re-point, never a skeleton map.
+ * Only the gallery needs this: it ships clips as separate small files, so its
+ * single-file download has to be put back together. A live run doesn't, since
+ * Meshy's v2 animate task already returns all five clips in one GLB.
+ *
+ * Meshy bone names match across every output of one character, so retargeting
+ * is a by-name channel re-point, never a skeleton map. Clips are grafted as
+ * they come: they already face +Z (lib/glb/gait.ts checks), so rotating them
+ * here would only break them.
  */
 import { PropertyType, type Animation, type Document } from "@gltf-transform/core";
 import { mergeDocuments, prune, unpartition } from "@gltf-transform/functions";
 import { ANIMATION_CLIPS, type AnimationClip } from "../meshy/types";
+
+/**
+ * Remove an animation and its keyframes. Disposing the animation alone leaves
+ * its samplers behind, and those keep the keyframe data out of prune()'s reach.
+ */
+export function disposeAnimation(animation: Animation): void {
+  for (const channel of animation.listChannels()) channel.dispose();
+  for (const sampler of animation.listSamplers()) sampler.dispose();
+  animation.dispose();
+}
 
 /**
  * Mutates and returns `rig`: strips its embedded rig-pose animation, grafts
@@ -22,7 +36,7 @@ export async function mergeCharacter(
   clips: Record<AnimationClip, Document>,
 ): Promise<Document> {
   // Meshy's rig task ships a rig-pose sanity clip — not a gameplay animation.
-  for (const animation of rig.getRoot().listAnimations()) animation.dispose();
+  for (const animation of rig.getRoot().listAnimations()) disposeAnimation(animation);
 
   const nodesByName = new Map(
     rig.getRoot().listNodes().map((node) => [node.getName(), node]),

@@ -5,13 +5,14 @@
  * the stage rail, docked left over the scene. Owns the store lifecycle —
  * hydrate on mount (restores key from sessionStorage, resumes a non-terminal
  * run from localStorage) and ticker cleanup on unmount. Terminal runs get a
- * "start over" affordance that calls clearRun via the store.
+ * "start over" affordance that calls clearRun via the store; a run paused at
+ * the mesh gate gets its own inside the gate.
  */
 
 import { useEffect } from "react";
 import { CompletionActions } from "./completion-actions";
 import { KeyEntry } from "./key-entry";
-import { PreviewGate } from "./preview-gate";
+import { MeshGate } from "./mesh-gate";
 import { PromptBar } from "./prompt-bar";
 import { RunReadout } from "./run-readout";
 import { StageRail } from "./stage-rail";
@@ -67,8 +68,9 @@ export function LivePipeline({
           ) : (
             <RunReadout />
           )}
-          {/* The blockout review — renders only at "awaiting-review". */}
-          <PreviewGate />
+          {/* The mesh review — renders only at "awaiting-review". Keyed by mesh so a
+              re-roll starts clean: one dead thumbnail must not hide the next. */}
+          <MeshGate key={run.stages.mesh.taskId} />
           <StageRail />
           {terminal && (
             <button

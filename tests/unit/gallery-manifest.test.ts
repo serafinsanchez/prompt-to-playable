@@ -63,8 +63,7 @@ describe("toCharacterSource", () => {
   it("maps a manifest entry onto the scene's CharacterSource shape", () => {
     const source = toCharacterSource(knight);
     expect(source.rig).toBe(knight.glbPath);
-    expect(source.clips.idle).toBe(knight.clipPaths.idle);
-    expect(source.clips.emote).toBe(knight.clipPaths.emote);
+    expect(source.clips).toEqual(knight.clipPaths);
   });
 });
 

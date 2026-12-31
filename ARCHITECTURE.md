@@ -2,16 +2,18 @@
 
 > Source of truth for system shape, stack decisions, data model, and cross-cutting concerns. Read before triaging architecturally-loaded specs. Append to the Trade-off log when material decisions change.
 >
-> **Slim by design.** This is a 3-day, no-database, no-auth demo; the one architecturally load-bearing area is the Meshy pipeline orchestration (§3–§4). Companion reference for API behavior: `../../claude-code-resources/MESHY_CLAUDE.md` (v1/v2 split, task model, credits, gotchas).
+> **Slim by design.** This is a 3-day, no-database, no-auth demo; the one architecturally load-bearing area is the Meshy pipeline orchestration (§3–§4). API behavior reference: https://docs.meshy.ai (API v2). `llms-full.txt` is Meshy's own v2 docs dump, fetched 2026-12-31 from https://docs.meshy.ai/api/v2/llms-full.txt; the site wins if they differ.
 
-**Last updated:** 2026-08-03
-**Status:** Frozen for V1
+**Last updated:** 2026-12-31
+**Status:** V1 scope frozen; Meshy integration moved to API v2
+
+**Verified live:** one character ran end to end on v2 on 2026-12-31: 36 credits, about 4.7 minutes (mesh 1.2 min, check 6 s, texture 1.2 min, rig 27 s, animate 1.6 min), five clips in order. One run is a data point, not an average, and it was driven from Node, not through the deployed app. It asked for 4k textures; the switch to 2k that followed has not had its own live run. The 8 gallery characters are still the original v1 / meshy-6 generations.
 
 ---
 
 ## 0. Context
 
-See `docs/PRD.md`. Browser demo for indie web-game devs: text prompt → Meshy pipeline (preview → refine → rig → animate) → playable third-person character. Pre-generated gallery gives instant payoff; BYO Meshy API key unlocks live generation. No accounts, no persistence beyond the visitor's browser.
+See `docs/PRD.md`. Browser demo for indie web-game devs: text prompt → Meshy pipeline (mesh → rig check → texture → rig → animate) → playable third-person character. Pre-generated gallery gives instant payoff; BYO Meshy API key unlocks live generation. No accounts, no persistence beyond the visitor's browser.
 
 ---
 
@@ -21,17 +23,17 @@ See `docs/PRD.md`. Browser demo for indie web-game devs: text prompt → Meshy p
 |---|---|---|
 | Language / runtime | TypeScript, Node 20+, ESM | |
 | Framework | Next.js App Router (latest stable), React 19 | Static-first; the app is one page + API proxy |
-| 3D | React Three Fiber + drei + three | Character controller via drei/ecctrl or hand-rolled on rapier — decided at spec time by spike outcome |
+| 3D | React Three Fiber + drei + three | Character controller is ecctrl on rapier |
 | Styling | Tailwind v4, `@theme inline` tokens in `app/globals.css` | Per kit conventions; DESIGN.md governs |
 | State | Zustand (pipeline store) | Single store; no server state |
 | Hosting / deploy | Vercel | Preview deploys per PR; prod = submission link |
 | Database | **None** | Task ids in `localStorage` are the only persistence |
 | Auth | **None** | BYO Meshy key, session-local (see §4) |
 | Storage / files | Repo `public/gallery/` for pregenerated GLBs | Meshy assets expire in 3 days → download at pregen time, self-host |
-| Asset pipeline | @gltf-transform/core + /functions, programmatic NodeIO API (meshopt, prune, resize textures, KTX2) | Runs in pregen script; guards the <5s first-frame counter-metric. Tool of record settled by day-0 spike — not the CLI |
+| Asset pipeline | @gltf-transform/core + /functions, programmatic NodeIO API (meshopt, prune, resize textures) | Runs in pregen script; guards the <5s first-frame counter-metric. Tool of record settled by day-0 spike — not the CLI. No KTX2: meshopt alone clears the gate (`scripts/pregen/README.md`) |
 | Background jobs / queues | **None** | Client orchestrates; serverless functions stay short-lived |
 | Observability | Vercel defaults + structured `console.error` in proxy (no key/PII) | Nothing more for a 3-day demo |
-| Testing | Vitest (state machine, fixture transports), Playwright a11y smoke, Meshy test-mode key for live smoke | Pattern proven in `claude-code-resources/print-pipeline.ts`. **Limit (day-0 spike):** the test-mode key cannot exercise rig/animate — its dummy mesh fails pose estimation — so fixture transports are the only full-graph coverage; zero-credit live smoke stops at refine |
+| Testing | Vitest (state machine, fixture transports), Playwright with the proxy mocked, a11y smoke | Meshy retired its shared test-mode key on 2026-09-16, so there is no zero-credit live path. Fixture transports are the automated full-graph coverage; `scripts/spike/run-pipeline.ts` with a real key is the live check (36 credits) |
 
 ---
 
@@ -41,9 +43,9 @@ No persisted entities. Three client-side shapes matter:
 
 | Shape | Lives in | Purpose / key fields |
 |---|---|---|
-| `PipelineRun` | Zustand + `localStorage` | One generation attempt: `prompt`, per-stage `{taskId, status, progress, precedingTasks, creditCost, modelUrl}` for preview / refine / rig / animate×5, timestamps. Task ids make runs resumable after refresh (Meshy chains by task id). |
-| `GalleryEntry` | `public/gallery/manifest.json` (build-time) | `slug`, `prompt`, `glbPath`, `creditTotal`, `generationSeconds`, per-stage credit breakdown, poly count. Written by pregen script only. |
-| `MeshyTask` | transient (API responses) | Mirror of Meshy's task object: `id`, `status` (PENDING → IN_PROGRESS → SUCCEEDED/FAILED/CANCELED), `progress`, `model_urls`, `task_error`. Typed once in `lib/meshy/types.ts`. |
+| `PipelineRun` | Zustand + `localStorage` | One generation attempt: `prompt`, per-stage `{taskId, status, progress, precedingTasks, creditCost, modelUrl, thumbnailUrl, rigCheck, error, errorCode, haltReason}` for mesh / check / texture / rig / animate, timestamps, plus `meshApproved` and `discardedCredits` once the gate is used. Task ids make runs resumable after refresh (Meshy chains by task id). |
+| `GalleryEntry` | `public/gallery/manifest.json` (build-time) | `slug`, `prompt`, `glbPath`, `creditTotal`, `generationSeconds`, per-stage credit breakdown, poly count. Written by pregen script only. The committed entries are v1 receipts (55c, v1 stage names) and stay that way: they record what those characters cost. |
+| `MeshyTask` | transient (API responses) | Mirror of Meshy's task object: `id`, `status` (PENDING → IN_PROGRESS → SUCCEEDED/FAILED/CANCELED), `progress`, `preceding_tasks`, `consumed_credits`, `task_error {code, message}`, and every result under `output`. Typed once in `lib/meshy/types.ts`. |
 
 Conventions: no soft-delete, no audit, no multi-tenancy — nothing to apply them to. `localStorage` schema carries a `version` field so a breaking change can just invalidate old runs.
 
@@ -56,15 +58,15 @@ Conventions: no soft-delete, no audit, no multi-tenancy — nothing to apply the
 
 | Module | Owns | Exposes | Callers |
 |---|---|---|---|
-| `lib/meshy/` | Typed Meshy client, pipeline state machine, polling loop | `runPipeline()`, `resumePipeline()`, stage/task types | Web app, `scripts/pregen/`, `scripts/spike/` (isomorphic — any Node script via the direct transport; the pregen script doubles as the "integration code" teaching artifact) |
-| `app/api/meshy/[...path]/` | Proxy: header rewrite, passthrough, error mapping | Same surface as Meshy REST (v1 + v2) | `lib/meshy/` client (browser transport) |
+| `lib/meshy/` | Typed Meshy client, pipeline state machine, polling loop | `createPipeline()` (pass `run` to resume), `retryFailedStage()`, `stageRequests`, `createMeshyClient()`, `loadRun()`/`saveRun()`, stage/task types | Web app, `scripts/pregen/`, `scripts/spike/` (isomorphic — any Node script via the direct transport; the pregen script doubles as the "integration code" teaching artifact) |
+| `app/api/meshy/[...path]/` | Proxy: header rewrite, passthrough, error mapping | Same surface as Meshy REST (`openapi/v2/*` only) | `lib/meshy/` client (browser transport) |
 | `app/api/meshy-asset/` | GET-only asset passthrough: single-host allowlist (`assets.meshy.ai`), no key, redirects refused | `?url=` → streamed asset bytes | Browser loaders only — thumbnails, clip binding, downloads (via the `lib/meshy/assets.ts` rewrite applied at consumption boundaries; pipeline state keeps raw signed URLs so Node callers fetch directly) |
 | `components/pipeline/` | Stage rail UI, API-call panel, key entry | React components | `app/page.tsx` |
 | `components/scene/` | R3F canvas, playground, character controller, clip binding | `<Playground character={...}>` | `app/page.tsx` |
 | `scripts/pregen/` | Gallery generation + gltf-transform optimization + manifest | `npm run pregen` | Build-time only |
 
-- **API style:** the proxy mirrors Meshy's REST exactly — no invented surface. `POST/GET /api/meshy/openapi/v2/text-to-3d[...]` etc. Rationale: the on-screen API panel shows *real Meshy paths*, and the proxy stays a 30-line passthrough instead of a bespoke API.
-- **Error envelope:** Meshy's own error bodies pass through untouched; proxy adds `{ proxyError }` only for its own failures (missing key header, network).
+- **API style:** the proxy mirrors Meshy's REST exactly — no invented surface. `POST /api/meshy/openapi/v2/text-to-3d`, `GET /api/meshy/openapi/v2/tasks/{id}` etc. Rationale: the on-screen API panel shows *real Meshy paths*, and the proxy stays a 30-line passthrough instead of a bespoke API.
+- **Error envelope:** Meshy's own error bodies pass through untouched, along with `Retry-After`; proxy adds `{ proxyError }` only for its own failures (missing key header, network).
 - **Public/internal split:** everything public; the REST proxy refuses requests without a key header and allowlists Meshy paths only; the asset proxy is keyless by design (the signed query *is* the capability) and allowlists exactly one host with redirects refused (no open proxy either way).
 
 ---
@@ -74,18 +76,29 @@ Conventions: no soft-delete, no audit, no multi-tenancy — nothing to apply the
 ### Key handling (the auth section of this project)
 - Key entered client-side; held in React state, mirrored to `sessionStorage` (survives reload, dies with the tab session; one keystroke to clear).
 - Sent per request as `x-meshy-key`; proxy rewrites to `Authorization: Bearer` and forwards. Never stored, never logged, never in URLs.
-- Dev/CI use Meshy's test-mode key (`msy_dummy_api_key_for_test_mode_12345678`) — zero credits consumed.
+- Tests never reach Meshy: they mock the proxy and use a made-up key. Meshy retired its shared test-mode key on 2026-09-16, so there is no zero-credit live path; the Playground (https://www.meshy.ai/api-playground) and a real key are the only ways to see a real response.
 
 ### Pipeline orchestration (the load-bearing area)
-- Stage graph: `preview(20c) → refine+PBR(10c) → remesh(5c) → rig(5c) → animate ×5 clips(3c each)` = **55 credits/character**. Remesh is mandatory, not optional — refine outputs ~583k tris and rigging rejects >300k faces (day-0 spike, Trade-off log 2026-08-03). **Implementation status:** `lib/meshy/pipeline.ts` runs the full 6-stage graph (preview → refine → remesh → rig → animate ×5, 55c) as of TASK-11 — remesh is created with `target_polycount: 30000` and rig chains from the remesh task id. `STORAGE_VERSION` is 3 (v3 adds `StageState.precedingTasks` so the rail can say "queued behind N tasks" — spike finding, 2026-08-03 log entry); stale v1/v2 runs are discarded on load.
-- Chaining is always by task id (`preview_task_id` / `input_task_id` / `rig_task_id` for animations) — never download-and-reupload.
-- **Progress: poll every ~4s** through the proxy; Meshy's 0–100 `progress` field animates the stage rail. SSE consciously rejected (see Trade-off log).
-- Failure at any stage: halt pipeline, surface Meshy's `task_error` verbatim + note that failed tasks auto-refund (a DevEx teaching moment). Retry = re-run stage via `retryFailedStage(run)` (pure; resets only the failed stage to pending and the run to `running`, so `createPipeline({run})` resumes it); upstream completed stages are reusable via stored task ids. Always a user click — never automatic.
-- 429 handling distinguishes `RateLimitExceeded` (exponential back-off, auto-retry) from `NoMoreConcurrentTasks` (surface "Meshy queue full — waiting", keep polling). Different copy, different behavior.
-- Rigging gotcha encoded: rig requires textured bipedal humanoid; prompt UI nudges toward bipeds (PRD non-goal) and rig-stage failure copy explains why ("pose estimation failed" ≠ bug).
+- Stage graph: `mesh(5c) → check(1c) → [visitor gate] → texture(10c) → rig(5c) → animate(15c)` = **36 credits/character**. Five stages, five tasks, all API v2.
+
+| Stage | Call | Chains from | What it sends |
+|---|---|---|---|
+| `mesh` | `POST /openapi/v2/text-to-3d` | prompt | `meshy-t2.5`, `should_texture: false`, 15,000 triangles, t-pose |
+| `check` | `POST /openapi/v2/rigging/check` | mesh (`input_task_id`) | nothing else; returns riggable, animatable, body type, reasons |
+| `texture` | `POST /openapi/v2/retexture` | mesh (`input_task_id`) | `meshy-7`, PBR, 2k, visitor prompt plus an anti-lettering steer |
+| `rig` | `POST /openapi/v2/rigging` | texture (`input_task_id`) | biped, Mixamo skeleton, 1.7 m |
+| `animate` | `POST /openapi/v2/animations` | rig (`rig_task_id`) | five `action_ids`; returns one GLB with five clips in that order |
+
+- `stageRequests` in `lib/meshy/client.ts` is the single definition of every request body; the client posts it and the API panel displays it. v2 answers unknown parameters with a 400, so nothing speculative goes in a body.
+- Chaining is always by task id — never download-and-reupload. Every read is `GET /openapi/v2/tasks/{id}`, whatever the task type.
+- **The gate.** Browser machines pass `gateMesh: true`: once the mesh and its check are in (6c), the run waits at `awaiting-review`. Approve spends the remaining 30c. Re-roll discards the mesh and its verdict and keeps their credits in the total. A mesh the check turned down (`isPlayable`: riggable, animatable, biped) cannot be approved. Node runners never gate; there a "no" fails the run at `check`.
+- **Progress: poll every 5s** through the proxy (`POLL_INTERVAL_MS`, matching the `Retry-After: 5` Meshy sends on unfinished tasks); Meshy's 0–100 `progress` field animates the stage rail. SSE consciously rejected (see Trade-off log). `preceding_tasks` is a queue position: 1 is next, and 0 means the task has left the queue (stored as null).
+- Failure at any stage: halt pipeline, surface Meshy's `task_error.message` verbatim, branch copy on `task_error.code`, note that failed tasks auto-refund. Retry = `retryFailedStage(run)` (pure): it resets only the failed stage and reuses upstream task ids. Two exceptions: a check that worked and said no restarts from `mesh`, because asking again about the same mesh gets the same answer; and a run that halted because polling itself kept failing (`haltReason`) resumes the same task without spending again. Always a user click — never automatic.
+- 429 handling distinguishes `rate_limit_exceeded` (`RateLimitExceededError`: exponential back-off, never sooner than `Retry-After`) from `pending_task_limit_reached` / `concurrent_task_limit_reached` (`TaskLimitReachedError`: surface "queue full, waiting", keep polling at the normal pace). Different copy, different behavior.
+- `STORAGE_VERSION` is 4. Runs saved by the v1 app are discarded on load; their stages no longer exist.
 
 ### Caching
-- Gallery GLBs: immutable static assets, long-lived cache headers (hashed filenames).
+- Gallery GLBs: static assets with hashed filenames, served with the platform's default revalidating headers (no custom cache rule yet).
 - REST proxy responses: `no-store` — task state must always be fresh.
 - Asset proxy responses: `public, max-age=31536000, immutable` on success (a signed URL's content never changes; the cache key embeds the signature), `no-store` on error so a transient 403 is never pinned.
 
@@ -98,7 +111,7 @@ Conventions: no soft-delete, no audit, no multi-tenancy — nothing to apply the
 
 ### Testing
 - Unit (Vitest): pipeline state machine against fixture transports — every branch: happy path, stage failure, both 429 flavors, resume-from-localStorage.
-- Live smoke: test-mode key through the real proxy.
+- Live check: `scripts/spike/run-pipeline.ts` with a real key, 36 credits. Run by hand, never in CI.
 - E2E: kit's `tests/a11y.spec.ts` + one Playwright flow (load → gallery character controllable).
 - No mocking of the state machine itself; only the transport is swapped.
 
@@ -118,13 +131,15 @@ Conventions: no soft-delete, no audit, no multi-tenancy — nothing to apply the
 | Proxy mirrors Meshy paths (no bespoke API) | easy |
 | Self-hosted pregen gallery | easy |
 | Same-origin asset proxy for live assets | easy — one rewrite function (`lib/meshy/assets.ts`) applied at three browser consumption sites |
-| 5-clip merge onto one skeleton | **hard mid-build** — the controller, scene, and credit budget all assume it → de-risked by day-0 spike |
+| Five clips on one skeleton | **hard mid-build** — the controller, scene, and credit budget all assume it → de-risked by day-0 spike |
+| Pinned Meshy models and mesh budget | easy: constants in `lib/meshy/client.ts` |
+| Mixamo skeleton for live runs | easy: the scene binds clips by the names in the files, not by a fixed bone list |
 
 ### Bets we're making
 
-- **Bet:** AnimationClips from 5 separate Meshy animation tasks on the same rigged model bind cleanly to one skeleton client-side. *Trigger:* day-0 spike fails → fall back to idle+walk (2 clips) or single showcase animation before any UI is built.
-- **Bet:** Meshy text-to-3D + rig succeeds often enough on biped prompts that live generation feels reliable. *Trigger:* pregen session shows <~70% first-try rig success → tighten prompt guidance / add auto-retry copy.
-- **Bet:** ~55 credits/character × (gallery of ~8–12 + spike runs + on-camera runs) fits the trial credit grant. *Trigger:* balance check during pregen says otherwise → email hiring team for more credits (explicitly offered) before cutting gallery size. **Fired 2026-08-03:** 55c × 8–12 = 440–660c vs ~130 balance; credit-request email drafted in `scripts/spike/README.md`.
+- **Bet:** AnimationClips from 5 separate Meshy animation tasks on the same rigged model bind cleanly to one skeleton client-side. **Held** on v1 (day-0 spike, then all 8 gallery characters). v2 returns the five clips in one file instead; that shape is only tested against fixtures.
+- **Bet:** Meshy text-to-3D + rig succeeds often enough on biped prompts that live generation feels reliable. **Held** on v1: 8/8 first-try rigs (`public/gallery/QA.md`). Open again on v2, which uses a different mesh model and pose. *Trigger:* the rig check turns down more than ~30% of biped prompts → revisit the prompt scaffold and mesh parameters.
+- **Bet:** ~55 credits/character fits the trial credit grant. **Closed:** the balance was topped up and the gallery finished at 8 characters. A v2 character costs 36.
 
 ### Deferred decisions
 
@@ -133,20 +148,63 @@ entry and `scripts/spike/README.md` for evidence.
 
 | Decision | Resolution |
 |---|---|
-| drei ecctrl vs hand-rolled rapier controller | **ecctrl first.** Clips are clean standard locomotion (idle/walk/run/jump loops on one skeleton, no retargeting, no root-motion surprises) — nothing demands bespoke physics. Hand-rolled rapier remains the documented fallback if ecctrl's clip-blending hooks fight the 5-clip set at scene-spec time. |
-| Remesh stage in live pipeline | **Yes — mandatory, not optional.** Refine outputs ~583k tris; rigging hard-rejects >300k faces (400). Live graph is preview → refine → remesh(30k) → rig → animate ×5 = 55c/character. |
-| KTX2 texture compression (beyond meshopt) | **Yes for gallery pregen.** Raw GLBs are ~8.5 MB at 29k tris (textures dominate); one character alone busts the <5s first-frame budget on ordinary broadband. Pregen pass: meshopt + texture resize + KTX2. Live-generation downloads stay raw (user already waited minutes; a 8.5 MB fetch is fine). |
+| drei ecctrl vs hand-rolled rapier controller | **ecctrl first.** Clips are clean standard locomotion (idle/walk/run/jump loops on one skeleton, no retargeting) — nothing demands bespoke physics. Shipped on ecctrl; clip blending is ours, in `components/scene/`. |
+| Remesh stage in live pipeline | **Was mandatory on v1** (refine output ~583k tris; rigging rejected >300k faces). **Gone since 2026-12-31:** the mesh is generated at its final triangle budget. |
+| KTX2 texture compression (beyond meshopt) | **Not applied.** The spike called for it; measured during pregen, meshopt plus texture resize cleared the <5s first-frame gate without the extra native binary (`scripts/pregen/README.md`). Live-generation downloads stay raw. |
 
 ### Known wrong choices we're shipping anyway
 
 - `sessionStorage` for the API key is weaker than an httpOnly cookie session — accepted because there are no accounts, the key is the user's own, entered knowingly, scoped to their tab, and the alternative adds a session layer to a 3-day demo. README will say exactly this.
-- Polling wastes a few requests vs SSE on minutes-long tasks — accepted for simplicity; 20 req/s account limit makes it harmless.
+- Polling wastes a few requests vs SSE on minutes-long tasks — accepted for simplicity; one request every 5s is negligible against Meshy's per-second limit.
 
 ---
 
 ## 6. Trade-off log
 
 Append-only. Newest at the top.
+
+### 2026-12-31 — Everything moves to Meshy API v2
+- **Chose:** every call is `openapi/v2/*`, and the proxy allowlist refuses anything else. All reads go through `GET /openapi/v2/tasks/{id}`, results sit under `task.output`, errors carry a stable `code`. New graph: mesh → check → texture → rig → animate, 36 credits instead of 55.
+- **Considered:** staying on v1 until the deadline (rejected: a public demo that teaches a dying API teaches the wrong thing); swapping paths and keeping the preview → refine → remesh shape (rejected: preview and refine are part of what is being shut down).
+- **Reason:** v1 and Text to 3D's preview/refine modes stop working on **2027-03-15**. `meshy-6`, the model we had pinned, is retired on **2027-01-28**.
+- **Evidence:** one live run on 2026-12-31 (`scripts/spike/run-pipeline.ts`, "low-poly knight in full plate armor"): every stage succeeded first time, task-reported credits and the balance delta were both 36, and it took about 4.7 minutes (mesh 1.2 min, check 6 s, texture 1.2 min, rig 27 s, animate 1.6 min). One run is not an average, so UI copy still quotes no minutes up front. The 8 gallery characters are still the original v1 / meshy-6 generations, with their 55-credit receipts. What's left is TASK-13 in `docs/backlog.md`.
+- **Reversibility:** none needed. v1 is going away.
+- **Related:** supersedes the stage graph, parameters, and 429 names in the 2026-08-03 and 2026-08-04 entries below, which stay as history.
+
+### 2026-12-31 — Generate the mesh at its final size; Meshy 7 for texture
+- **Chose:** `meshy-t2.5` at 15,000 triangles in a t-pose, with no texture. Then Retexture with `meshy-7`: PBR maps at 2k, guided by the visitor's prompt.
+- **Considered:** a dense mesh followed by a remesh, as before (rejected: an extra stage and extra credits to decimate a sculpt into what a smart-topology model builds directly, with edge flow meant for deformation); keeping the a-pose (rejected: arms clear of the torso give auto-skinning cleaner weights); `meshy-n1` for texture, which Meshy also suggests for characters (rejected: it needs a reference image, and this app takes text only; it also makes base color only, and the pipeline asks for PBR maps).
+- **Reason:** Meshy's model guide recommends T2.5 for characters that will be rigged and animated. Model ids are pinned, not aliases, so runs repeat and the API panel shows a deliberate choice.
+- **Evidence:** the live run came back at 15,023 triangles with real metallic, roughness and normal maps and no emission map. It asked for 4k, and each GLB weighed 23 MB: the normal map is a 4096 PNG too. Same price at 2k, about 8.7 MB when that file's maps are resized, so 2k is what we ask for.
+- **Scene follow-up:** real metal maps rendered near-black under an environment light tuned for the gallery's unmapped rigs. Mapped materials now get their own, stronger environment level (`lightMappedMetals`).
+- **Reversibility:** easy (constants in `lib/meshy/client.ts`).
+
+### 2026-12-31 — Check the rig before paying for texture; the gate moves after it
+- **Chose:** a 1-credit Rigging Check runs straight after the mesh, and the visitor's approve / re-roll pause comes after the check instead of after the mesh. The visitor decides with both the shape and the verdict in view. A mesh that failed the check cannot be approved, only re-rolled.
+- **Considered:** gating on the mesh alone as before (rejected: a mesh that looks fine can still be unriggable, and that would surface only after the texture was paid for); checking after texturing (rejected: same verdict, 10 credits later); re-rolling automatically on a "no" (rejected: spending is always the visitor's click).
+- **Reason:** finding out costs 6 credits instead of 16. Node runners have nobody to ask, so there a "no" fails the run at `check`.
+- **Reversibility:** easy (stage order plus one option flag). It breaks saved runs, hence `STORAGE_VERSION` 4.
+
+### 2026-12-31 — One animation task for all five clips
+- **Chose:** a single Animation task with five `action_ids`. It returns one GLB with one clip per action, in the order asked. Clips are matched by position (`clipsByName` in `components/scene/clip-binding.ts`), since clip names are library keys.
+- **Considered:** five tasks as before (rejected: same 15 credits, five task slots, and five downloads that each repeat the mesh and textures); one task plus the client-side GLB merger we had built (deleted: nothing in the app imported it, and Meshy now returns that file).
+- **Confirmed live:** clips arrive in the order asked, and the GLB is the whole character: same mesh, textures and rest pose as the rig GLB. So the app loads that one file for both the rig and the clips, instead of downloading the character twice.
+- **Trade-off:** the clips succeed or fail together, so retrying `animate` re-runs all five.
+- **Reversibility:** easy. The gallery still ships one file per clip, and `CharacterSource` accepts both shapes.
+
+### 2026-12-31 — Drop facing normalization; measure the gait instead
+- **Chose:** play Meshy's clips as delivered. Deleted `components/scene/clip-facing.ts` and `lib/glb/facing-bake.ts`. Locomotion blending in `components/scene/` works from what the clips contain: walk and run stay in stride phase with each other, playback rate follows each clip's native ground speed measured when the character loads, the hips are anchored so a clip cannot carry the body away from its capsule, and the height of a jump comes from physics, not the clip.
+- **Considered:** correcting the old offset with another constant (rejected: it would tune around a wrong premise); hand-set clip speeds (rejected: live characters have different proportions, so a number tuned on the knight is wrong for the next one).
+- **Reason:** the old code took idle's hip angle as "forward". Idle is a bladed stance with the hips turned about 40 degrees; walk and run already head straight down +Z, measured at 0 degrees on the committed gallery. Matching every clip to idle and then adding a fixed 90 degree turn made characters walk about 50 degrees off their direction of travel, like a crab. Screenshots confirmed it.
+- **Also affected:** the gallery's single-file `character.*.glb` downloads had the same turn baked in, so they were rebuilt from the committed clips at no credit cost. `lib/glb/gait.ts` now measures each walk and run's direction of travel, and `pregen:gameready` and `check-gallery.mts` refuse one that is off-axis. The live v2 knight measured under 1 degree on both.
+- **Reversibility:** easy.
+- **Related:** replaces the per-clip facing correction described in the US-01b and US-10 work.
+
+### 2026-12-31 — Mixamo bones, no fingers
+- **Chose:** rig with `skeleton_template: "mixamo"` and leave `include_fingers` off.
+- **Considered:** turning fingers on (rejected: the whole rigging task fails when a hand has no separate fingers, and any prompt can produce mittens, claws, or hooks).
+- **Reason:** a failed run costs the visitor far more than static fingers do, and none of the five clips depends on them. Mixamo names let a downloaded character retarget in Unity, Unreal, and Blender without a bone map.
+- **Reversibility:** easy (one parameter), if a later check can tell that a mesh has usable hands.
 
 ### 2026-08-04 — Meshy POST params pinned after docs review
 - **Chose:** preview now sends `ai_model=meshy-6` + `should_remesh=true` (meshy-6 defaults the remesh phase OFF, which silently discarded our quad/polycount request); remesh re-asserts `topology=quad` because its docs default is triangle and remesh output is what gets rigged; refine upgraded to `texture_resolution=4k` with the user prompt prepended to the anti-lettering steer (steer-only `texture_prompt` was dropping the character description). Rig sends `height_meters=1.7` explicitly.

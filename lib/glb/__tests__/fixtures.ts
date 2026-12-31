@@ -48,32 +48,15 @@ export function addRotationClip(
   document.createAnimation(name).addSampler(sampler).addChannel(channel);
 }
 
-/**
- * Rig document: skeleton + skinned triangle (+ optional Meshy-style hacks).
- *
- * `armatureRotationDeg`: rest rotation (degrees, about +X) given to the
- * Armature node — Hips's only ancestor, so this is facing-bake's
- * `parentQuat`. Real rigs are rarely axis-aligned; tests that only ever use
- * the default identity rotation can't distinguish a correct parent-space
- * correction (`parent⁻¹ · yaw · parent`) from a broken one (wrong
- * multiplication order, or a dropped `.invert()`) — with identity parentQuat
- * both collapse to the same result.
- */
+/** Rig document: skeleton + skinned triangle (+ optional Meshy-style hacks). */
 export function makeRigDoc(
-  options: { junkAnimation?: boolean; emissiveHack?: boolean; armatureRotationDeg?: number } = {},
+  options: { junkAnimation?: boolean; emissiveHack?: boolean } = {},
 ): Document {
   const document = new Document();
   const buffer = document.createBuffer();
   const scene = document.createScene("Scene");
 
   const armature = document.createNode("Armature");
-  if (options.armatureRotationDeg) {
-    const q = new THREE.Quaternion().setFromAxisAngle(
-      new THREE.Vector3(1, 0, 0),
-      THREE.MathUtils.degToRad(options.armatureRotationDeg),
-    );
-    armature.setRotation([q.x, q.y, q.z, q.w]);
-  }
   const hips = document.createNode("Hips");
   const spine = document.createNode("Spine");
   armature.addChild(hips);
@@ -133,6 +116,18 @@ export function makeClipDoc(
     hips?.setName(options.boneName);
   }
   addRotationClip(document, "take001", yawDegrees, options.boneName ?? "Hips");
+  return document;
+}
+
+/**
+ * What Meshy's v2 animate task returns: one skinned mesh with a clip per
+ * action, in ANIMATION_CLIPS order, named by library key rather than slot.
+ */
+export function makeAnimateDoc(
+  names: readonly string[] = ["Idle", "Casual_Walk", "Run_02", "Regular_Jump", "Big_Wave_Hello"],
+): Document {
+  const document = makeRigDoc();
+  for (const [index, name] of names.entries()) addRotationClip(document, name, index * 10);
   return document;
 }
 

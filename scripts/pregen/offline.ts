@@ -7,15 +7,17 @@
  * The receipts are REAL: task ids come from `spike-output/run.json`, credits
  * and timings from the day-0 live run log in `scripts/spike/README.md`
  * (balance deltas matched task-reported `consumed_credits` exactly).
+ *
+ * That run was on Meshy API v1: one GLB per clip and the v1 stage list, which
+ * is why nothing here uses today's stages.
  */
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { ANIMATION_CLIPS, type AnimationClip, type StageId } from "../../lib/meshy/types";
+import { ANIMATION_CLIPS, type AnimationClip } from "../../lib/meshy/types";
 import {
   readManifest,
-  receiptsFromRun,
   upsertEntry,
   writeCharacterFiles,
   writeManifest,
@@ -24,10 +26,6 @@ import {
 } from "./manifest";
 import { createGalleryIO, formatBytes, optimizeCharacter } from "./optimize";
 import { GALLERY_PROMPTS } from "./prompts";
-
-// `receiptsFromRun` is the live-run path; re-exported here so offline and
-// live manifest writing share one receipts definition.
-export { receiptsFromRun };
 
 export const KNIGHT_SLUG = "knight";
 
@@ -116,7 +114,7 @@ function verifySpikeRunEvidence(spikeDir: string): void {
   if (!existsSync(runPath)) {
     throw new Error(
       `${runPath} not found — offline mode rebuilds from a real spike run and never invents receipts. ` +
-        "Run the TASK-05 spike first (scripts/spike/README.md).",
+        "It needs the day-0 v1 run's files; a new spike run can't recreate them (scripts/spike/README.md).",
     );
   }
   const runIds = JSON.parse(readFileSync(runPath, "utf8")) as Partial<Record<string, string>>;
@@ -133,8 +131,5 @@ function verifySpikeRunEvidence(spikeDir: string): void {
 
 /** Sanity guard shared with tests: receipts must satisfy the manifest invariant. */
 export function knightStageCreditSum(): number {
-  return (Object.keys(KNIGHT_RECEIPTS.stageCredits) as StageId[]).reduce(
-    (sum, stage) => sum + KNIGHT_RECEIPTS.stageCredits[stage],
-    0,
-  );
+  return Object.values(KNIGHT_RECEIPTS.stageCredits).reduce((sum, credits) => sum + credits, 0);
 }

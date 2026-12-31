@@ -1,16 +1,11 @@
-import { CLIP_NAMES, type ClipName } from "./clip-binding";
+import type { ClipName } from "./clip-binding";
 import {
+  GAIT_RATE_MAX,
   IDLE_FULL_SPEED,
-  RUN_CLIP_SPEED,
-  RUN_FULL_SPEED,
-  RUN_TIMESCALE_MAX,
-  RUN_TIMESCALE_MIN,
   WALK_BLEND_IN_SPEED,
-  WALK_CLIP_SPEED,
-  WALK_FULL_SPEED,
-  WALK_TIMESCALE_MAX,
-  WALK_TIMESCALE_MIN,
+  WALK_STRETCH_MAX,
 } from "./controls";
+import { nativeSpeed, type Gait } from "./gait";
 
 /**
  * What the body is doing, coarsely. Locomotion blends idle/walk/run by
@@ -18,58 +13,87 @@ import {
  */
 export type MotionMode = "locomotion" | "airborne" | "emote";
 
-export interface ClipTargets {
-  /** Normalized blend weight per clip — always sums to 1. */
-  weights: Record<ClipName, number>;
-  /** Playback rate per clip — walk/run track ground speed to kill foot-slide. */
-  timeScales: Record<ClipName, number>;
+/** Normalized blend weight per clip. Always sums to 1. */
+export type ClipWeights = Record<ClipName, number>;
+
+export interface Gaits {
+  walk: Gait;
+  run: Gait;
 }
 
-const clamp = (value: number, min: number, max: number) =>
-  Math.min(max, Math.max(min, value));
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+const lerp = (from: number, to: number, t: number) => from + (to - from) * t;
 
 /** 0 below `from`, 1 above `to`, linear ramp between. */
 const ramp = (value: number, from: number, to: number) =>
   clamp((value - from) / (to - from), 0, 1);
 
 /**
- * Pure clip-blend policy (US-01b req 2): continuous idle↔walk↔run by
- * planar ground speed, playback rate matched to speed. The controller
- * damps actual mixer weights toward these targets each frame.
+ * How much run to mix into the walk so the blend covers ground at
+ * `planarSpeed`. Stride length and cycle time both blend linearly with the
+ * weight, so the blend's own speed is (stride) / (period); this solves that
+ * for the weight.
+ *
+ * The walk is a stroll (about 0.7 m/s), so near it playback may run up to
+ * WALK_STRETCH_MAX fast before run joins in. The allowance fades out toward
+ * the run's own speed: a sprint is the run clip, played as authored.
  */
-export function computeClipTargets(mode: MotionMode, planarSpeed: number): ClipTargets {
-  const weights: Record<ClipName, number> = {
-    idle: 0,
-    walk: 0,
-    run: 0,
-    jump: 0,
-    emote: 0,
-  };
+export function runBlend(planarSpeed: number, { walk, run }: Gaits): number {
+  const walkSpeed = nativeSpeed(walk);
+  const runSpeed = nativeSpeed(run);
+  // A pair that isn't slow-then-fast has no blend space between them.
+  if (runSpeed <= walkSpeed) return planarSpeed > walkSpeed ? 1 : 0;
 
+  const stretch = lerp(
+    WALK_STRETCH_MAX,
+    1,
+    ramp(planarSpeed, walkSpeed * WALK_STRETCH_MAX, runSpeed),
+  );
+  const target = clamp(planarSpeed / stretch, walkSpeed, runSpeed);
+  return clamp(
+    (target * walk.period - walk.stride) /
+      (run.stride - walk.stride - target * (run.period - walk.period)),
+    0,
+    1,
+  );
+}
+
+/**
+ * Shared gait phase, in cycles, after the body moves `distance` metres over
+ * `delta` seconds. Both clips read this one phase, so feet meet like for
+ * like, and tying it to distance rather than time keeps a planted foot
+ * planted through every acceleration.
+ */
+export function advanceGaitPhase(
+  phase: number,
+  distance: number,
+  delta: number,
+  runShare: number,
+  { walk, run }: Gaits,
+): number {
+  const stride = lerp(walk.stride, run.stride, runShare);
+  const period = lerp(walk.period, run.period, runShare);
+  // The cap absorbs teleports and physics spikes, not normal movement.
+  return phase + Math.min(distance / stride, (GAIT_RATE_MAX * delta) / period);
+}
+
+/** Pure clip-blend policy (US-01b req 2): who owns the pose, by mode and ground speed. */
+export function computeClipWeights(
+  mode: MotionMode,
+  planarSpeed: number,
+  gaits: Gaits,
+): ClipWeights {
+  const weights: ClipWeights = { idle: 0, walk: 0, run: 0, jump: 0, emote: 0 };
   if (mode === "airborne") {
     weights.jump = 1;
   } else if (mode === "emote") {
     weights.emote = 1;
   } else {
-    const runWeight = ramp(planarSpeed, WALK_FULL_SPEED, RUN_FULL_SPEED);
-    const walkIn = ramp(planarSpeed, IDLE_FULL_SPEED, WALK_BLEND_IN_SPEED);
-    weights.run = runWeight;
-    weights.walk = walkIn * (1 - runWeight);
-    weights.idle = 1 - walkIn;
+    const moving = ramp(planarSpeed, IDLE_FULL_SPEED, WALK_BLEND_IN_SPEED);
+    const run = runBlend(planarSpeed, gaits);
+    weights.idle = 1 - moving;
+    weights.walk = moving * (1 - run);
+    weights.run = moving * run;
   }
-
-  const timeScales = Object.fromEntries(CLIP_NAMES.map((name) => [name, 1])) as Record<
-    ClipName,
-    number
-  >;
-  if (mode === "locomotion") {
-    timeScales.walk = clamp(
-      planarSpeed / WALK_CLIP_SPEED,
-      WALK_TIMESCALE_MIN,
-      WALK_TIMESCALE_MAX,
-    );
-    timeScales.run = clamp(planarSpeed / RUN_CLIP_SPEED, RUN_TIMESCALE_MIN, RUN_TIMESCALE_MAX);
-  }
-
-  return { weights, timeScales };
+  return weights;
 }

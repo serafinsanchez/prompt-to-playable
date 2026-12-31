@@ -1,89 +1,39 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-import { RIGGING_PATH, TEXT_TO_3D_PATH } from "../lib/meshy/client";
+import { RIGGING_PATH, TASKS_PATH } from "../lib/meshy/client";
+import { createEmptyRun } from "../lib/meshy/pipeline";
 import { STORAGE_KEY as RUN_STORAGE_KEY, STORAGE_VERSION } from "../lib/meshy/storage";
+import type { PipelineRun, StageId, StageState } from "../lib/meshy/types";
 import { KEY_STORAGE_KEY } from "../components/pipeline/store";
 
 // US-06 acceptance: every failure and wait state renders honest, in-rail copy
 // from seeded run snapshots, and the retry click path re-creates ONLY the
 // failed stage through the proxy (intercepted — no live API, no real spend).
 
-const TEST_MODE_KEY = "msy_dummy_api_key_for_test_mode_12345678";
-
-const STAGES = [
-  "preview",
-  "refine",
-  "remesh",
-  "rig",
-  "animate:idle",
-  "animate:walk",
-  "animate:run",
-  "animate:jump",
-  "animate:emote",
-] as const;
-
-type StageId = (typeof STAGES)[number];
-
-interface FixtureStage {
-  stage: StageId;
-  status: "pending" | "running" | "succeeded" | "failed";
-  taskId: string | null;
-  progress: number;
-  precedingTasks: number | null;
-  creditCost: number | null;
-  modelUrl: string | null;
-  startedAt: number | null;
-  completedAt: number | null;
-  error: string | null;
-}
-
-interface RunOverrides {
-  waitingForQueue?: boolean;
-  rateLimitBackoffMs?: number | null;
-  nextPollAt?: number | null;
-  creditsSpent?: number;
-}
+const FAKE_KEY = "msy_not_a_real_key";
 
 function makeRun(
-  status: "running" | "succeeded" | "failed",
-  overrides: Partial<Record<StageId, Partial<FixtureStage>>>,
-  runOverrides: RunOverrides = {},
-) {
-  const base = Date.now() - 300_000;
-  const stages = Object.fromEntries(
-    STAGES.map((stage) => [
-      stage,
-      {
-        stage,
-        status: "pending",
-        taskId: null,
-        progress: 0,
-        precedingTasks: null,
-        creditCost: null,
-        modelUrl: null,
-        startedAt: null,
-        completedAt: null,
-        error: null,
-        ...overrides[stage],
-      } satisfies FixtureStage,
-    ]),
-  );
+  status: "running" | "failed",
+  overrides: Partial<Record<StageId, Partial<StageState>>>,
+  runOverrides: Partial<PipelineRun> = {},
+): PipelineRun {
+  const run = createEmptyRun("a bronze knight with a tower shield");
+  for (const [stage, patch] of Object.entries(overrides)) {
+    Object.assign(run.stages[stage as StageId], patch);
+  }
+  const startedAt = Date.now() - 300_000;
   return {
-    prompt: "a bronze knight with a tower shield",
+    ...run,
     status,
-    stages,
-    startedAt: base,
-    completedAt: status === "running" ? null : base + 240_000,
-    creditsSpent: 35,
-    waitingForQueue: false,
-    rateLimitBackoffMs: null,
-    nextPollAt: null,
+    startedAt,
+    completedAt: status === "running" ? null : startedAt + 240_000,
+    creditsSpent: 16,
     ...runOverrides,
   };
 }
 
-async function seedRun(page: Page, run: ReturnType<typeof makeRun>): Promise<void> {
+async function seedRun(page: Page, run: PipelineRun): Promise<void> {
   await page.addInitScript(
     ([key, envelope]) => {
       window.localStorage.setItem(key, envelope);
@@ -97,11 +47,11 @@ async function seedKey(page: Page): Promise<void> {
     ([key, value]) => {
       window.sessionStorage.setItem(key, value);
     },
-    [KEY_STORAGE_KEY, TEST_MODE_KEY] as const,
+    [KEY_STORAGE_KEY, FAKE_KEY] as const,
   );
 }
 
-const succeededStage = (id: string, credits: number, offset: number): Partial<FixtureStage> => ({
+const succeededStage = (id: string, credits: number, offset: number): Partial<StageState> => ({
   status: "succeeded",
   taskId: id,
   progress: 100,
@@ -111,23 +61,30 @@ const succeededStage = (id: string, credits: number, offset: number): Partial<Fi
   completedAt: Date.now() - 300_000 + offset + 82_000,
 });
 
+const checkedStage: Partial<StageState> = {
+  ...succeededStage("check-0002", 1, 82_000),
+  modelUrl: null,
+  rigCheck: { riggable: true, animatable: true, animation_type: "biped", reasons: [] },
+};
+
 function failedAtRig() {
   return makeRun("failed", {
-    preview: succeededStage("preview-0001", 20, 0),
-    refine: succeededStage("refine-0002", 10, 90_000),
-    remesh: succeededStage("remesh-0003", 5, 180_000),
+    mesh: succeededStage("mesh-0001", 5, 0),
+    check: checkedStage,
+    texture: succeededStage("texture-0003", 10, 90_000),
     rig: {
       status: "failed",
-      taskId: "rigging-0004",
+      taskId: "rig-0004",
       creditCost: 0, // auto-refund
-      error: "422 Pose estimation failed",
+      error: "Pose estimation failed",
+      errorCode: "model_not_riggable",
       startedAt: Date.now() - 60_000,
       completedAt: Date.now() - 30_000,
     },
   });
 }
 
-test("rig failure: verbatim error, auto-refund note, biped explainer, retry economics", async ({
+test("rig failure: verbatim error, auto-refund note, explainer, retry economics", async ({
   page,
 }) => {
   await seedRun(page, failedAtRig());
@@ -137,31 +94,30 @@ test("rig failure: verbatim error, auto-refund note, biped explainer, retry econ
   const panel = page.getByTestId("stage-failure-rig");
   await expect(panel).toBeVisible();
   // Meshy's task_error verbatim — never rewritten.
-  await expect(page.getByTestId("stage-error-rig")).toHaveText("422 Pose estimation failed");
+  await expect(page.getByTestId("stage-error-rig")).toHaveText("Pose estimation failed");
   // The DevEx teaching moment appears with every failure.
   await expect(panel).toContainText("Failed tasks auto-refund. This stage cost 0 credits.");
-  // Rig failures are input-shaped, not bugs — plain words, points at the prompt.
-  await expect(page.getByTestId("stage-explainer-rig")).toContainText(
-    "standing, bipedal, humanoid",
-  );
+  // An unriggable mesh is input-shaped, not a bug — and a retry reuses the mesh.
+  await expect(page.getByTestId("stage-explainer-rig")).toContainText("A retry reuses that mesh.");
   // Retry economics, honestly: only the failed stage's credits, kept stages named.
   await expect(page.getByTestId("stage-retry-rig")).toHaveText("Retry rig — 5 credits.");
-  await expect(page.getByTestId("stage-kept-rig")).toHaveText(
-    "Preview, refine, remesh are kept.",
-  );
+  await expect(page.getByTestId("stage-kept-rig")).toHaveText("Mesh, check, texture are kept.");
 });
 
-test("preview failure points at the prompt; nothing upstream to keep", async ({ page }) => {
+test("moderated prompt: says a retry sends the same words; nothing upstream to keep", async ({
+  page,
+}) => {
   await seedRun(
     page,
     makeRun(
       "failed",
       {
-        preview: {
+        mesh: {
           status: "failed",
-          taskId: "preview-0001",
+          taskId: "mesh-0001",
           creditCost: 0,
-          error: "prompt rejected by moderation",
+          error: "The prompt was rejected by moderation.",
+          errorCode: "moderation_blocked",
           startedAt: Date.now() - 60_000,
           completedAt: Date.now() - 50_000,
         },
@@ -172,15 +128,13 @@ test("preview failure points at the prompt; nothing upstream to keep", async ({ 
   await seedKey(page);
   await page.goto("/");
 
-  await expect(page.getByTestId("stage-error-preview")).toHaveText(
-    "prompt rejected by moderation",
+  await expect(page.getByTestId("stage-error-mesh")).toHaveText(
+    "The prompt was rejected by moderation.",
   );
-  await expect(page.getByTestId("stage-explainer-preview")).toContainText("prompt");
-  await expect(page.getByTestId("stage-retry-preview")).toHaveText(
-    "Retry preview — 20 credits.",
-  );
+  await expect(page.getByTestId("stage-explainer-mesh")).toContainText("same words");
+  await expect(page.getByTestId("stage-retry-mesh")).toHaveText("Retry mesh — 5 credits.");
   // First stage — no kept line to render.
-  await expect(page.getByTestId("stage-kept-preview")).toHaveCount(0);
+  await expect(page.getByTestId("stage-kept-mesh")).toHaveCount(0);
 });
 
 test("retry click re-creates only the failed stage, reusing upstream task ids", async ({
@@ -196,12 +150,12 @@ test("retry click re-creates only the failed stage, reusing upstream task ids", 
     const path = url.pathname.replace("/api/meshy", "");
     proxyCalls.push(`${request.method()} ${path}`);
     if (request.method() === "POST" && path === RIGGING_PATH) {
-      await route.fulfill({ json: { result: "rigging-9999" } });
+      await route.fulfill({ json: { id: "rig-9999", status: "PENDING", progress: 0 } });
       return;
     }
-    if (request.method() === "GET" && path.startsWith(`${RIGGING_PATH}/`)) {
+    if (request.method() === "GET" && path === `${TASKS_PATH}/rig-9999`) {
       await route.fulfill({
-        json: { id: "rigging-9999", status: "IN_PROGRESS", progress: 25 },
+        json: { id: "rig-9999", status: "IN_PROGRESS", progress: 25 },
       });
       return;
     }
@@ -219,7 +173,7 @@ test("retry click re-creates only the failed stage, reusing upstream task ids", 
   });
   await expect(page.getByTestId("stage-failure-rig")).toHaveCount(0);
   // Upstream stages stay succeeded on screen — their results are reused.
-  for (const stage of ["preview", "refine", "remesh"] as const) {
+  for (const stage of ["mesh", "check", "texture"] as const) {
     await expect(page.getByTestId(`stage-row-${stage}`)).toHaveAttribute(
       "data-kind",
       "succeeded",
@@ -227,13 +181,10 @@ test("retry click re-creates only the failed stage, reusing upstream task ids", 
   }
 
   // The proxy saw the rig re-create and nothing upstream: no re-spend.
-  expect(proxyCalls).toContain(`POST ${RIGGING_PATH}`);
-  expect(proxyCalls.filter((call) => call.startsWith(`POST ${TEXT_TO_3D_PATH}`))).toHaveLength(0);
-  const rigCreate = proxyCalls.filter((call) => call === `POST ${RIGGING_PATH}`);
-  expect(rigCreate).toHaveLength(1);
+  expect(proxyCalls.filter((call) => call.startsWith("POST "))).toEqual([`POST ${RIGGING_PATH}`]);
 });
 
-test("RateLimitExceeded: the active row backs off with visible mono seconds", async ({
+test("rate limit: the active row backs off with visible mono seconds", async ({
   page,
 }) => {
   await seedRun(
@@ -241,10 +192,11 @@ test("RateLimitExceeded: the active row backs off with visible mono seconds", as
     makeRun(
       "running",
       {
-        preview: succeededStage("preview-0001", 20, 0),
-        refine: {
+        mesh: succeededStage("mesh-0001", 5, 0),
+        check: checkedStage,
+        texture: {
           status: "running",
-          taskId: "refine-0002",
+          taskId: "texture-0003",
           progress: 30,
           startedAt: Date.now() - 60_000,
         },
@@ -256,14 +208,14 @@ test("RateLimitExceeded: the active row backs off with visible mono seconds", as
   await seedKey(page);
   await page.goto("/");
 
-  const refine = page.getByTestId("stage-row-refine");
-  await expect(refine).toHaveAttribute("data-kind", "backoff");
-  await expect(refine).toContainText("backing off · 16s");
+  const texture = page.getByTestId("stage-row-texture");
+  await expect(texture).toHaveAttribute("data-kind", "backoff");
+  await expect(texture).toContainText("backing off · 16s");
   // Only the active row carries the overlay.
-  await expect(page.getByTestId("stage-row-preview")).toHaveAttribute("data-kind", "succeeded");
+  await expect(page.getByTestId("stage-row-mesh")).toHaveAttribute("data-kind", "succeeded");
 });
 
-test("NoMoreConcurrentTasks: queue-full on the blocked row, distinct from queued-behind", async ({
+test("task limit: queue-full on the blocked row, distinct from a queue position", async ({
   page,
 }) => {
   await seedRun(
@@ -271,10 +223,10 @@ test("NoMoreConcurrentTasks: queue-full on the blocked row, distinct from queued
     makeRun(
       "running",
       {
-        preview: succeededStage("preview-0001", 20, 0),
-        refine: succeededStage("refine-0002", 10, 90_000),
-        remesh: succeededStage("remesh-0003", 5, 180_000),
-        // rig create bounced off the account concurrency cap — no task yet.
+        mesh: succeededStage("mesh-0001", 5, 0),
+        check: checkedStage,
+        texture: succeededStage("texture-0003", 10, 90_000),
+        // rig create bounced off the account's task limit — no task yet.
       },
       { waitingForQueue: true, nextPollAt: Date.now() + 600_000 },
     ),
@@ -285,9 +237,9 @@ test("NoMoreConcurrentTasks: queue-full on the blocked row, distinct from queued
   const rig = page.getByTestId("stage-row-rig");
   await expect(rig).toHaveAttribute("data-kind", "queue-full");
   await expect(rig).toContainText("queue full — waiting");
-  // Distinct state from US-03b's per-task queue depth ("queued") by contract:
+  // Distinct state from US-03b's per-task queue position ("queued") by contract:
   // different data-kind, different glyph, different copy.
-  await expect(rig).not.toContainText("queued behind");
+  await expect(rig).not.toContainText("in queue");
 });
 
 test("failure panel is axe-clean (WCAG 2.1 AA)", async ({ page }) => {

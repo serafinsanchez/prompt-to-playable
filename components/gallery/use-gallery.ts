@@ -2,8 +2,7 @@
 
 import { useGLTF } from "@react-three/drei";
 import { useEffect, useMemo, useState, useTransition } from "react";
-import type { CharacterSource } from "../scene/clip-binding";
-import { CLIP_NAMES } from "../scene/clip-binding";
+import { clipUrls, type CharacterSource } from "../scene/clip-binding";
 import { DEFAULT_CHARACTER } from "../scene/default-character";
 import type { GalleryEntry } from "../../scripts/pregen/manifest";
 import type { GalleryStatus } from "./gallery-strip";
@@ -56,10 +55,11 @@ export function useGallery(): {
   }, [active, status.state]);
 
   const preload = (entry: GalleryEntry) => {
-    useGLTF.preload(entry.glbPath);
-    // Array form — useBoundCharacter suspends on useGLTF(clipUrls), whose
+    const incoming = toCharacterSource(entry);
+    useGLTF.preload(incoming.rig);
+    // Array form — useBoundCharacter suspends on useGLTF(clipUrls(source)), whose
     // cache key is the whole array; per-URL preloads would never be read.
-    useGLTF.preload(CLIP_NAMES.map((clip) => entry.clipPaths[clip]));
+    useGLTF.preload(clipUrls(incoming));
   };
 
   const select = (entry: GalleryEntry) => {

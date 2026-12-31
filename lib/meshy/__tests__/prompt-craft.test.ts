@@ -24,11 +24,12 @@ describe("scaffoldPrompt", () => {
     expect(CHARACTER_SCAFFOLD).toMatch(/empty hands/);
   });
 
-  it("caps the combined prompt at Meshy's 600-char limit without losing the scaffold", () => {
+  it("caps the combined prompt at Meshy's 800-char v2 limit without losing the scaffold", () => {
     const longPrompt = "a knight ".repeat(100).trim(); // ~900 chars
 
     const result = scaffoldPrompt(longPrompt);
 
+    expect(MAX_PROMPT_LENGTH).toBe(800);
     expect(result.length).toBeLessThanOrEqual(MAX_PROMPT_LENGTH);
     expect(result.endsWith(CHARACTER_SCAFFOLD)).toBe(true);
   });

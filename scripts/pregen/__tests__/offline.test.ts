@@ -17,9 +17,13 @@ describe("KNIGHT_RECEIPTS", () => {
 // End-to-end offline seeding needs the real spike downloads. spike-output/ is
 // gitignored (~54 MB), so this suite only runs where TASK-05's artifacts
 // exist; the committed public/gallery/ output is itself verified by
-// manifest.test.ts, which always runs.
+// manifest.test.ts, which always runs. A newer spike run overwrites the folder
+// with API v2 stages; those files can't rebuild the v1 knight, so skip too.
 const spikeDir = join(process.cwd(), "spike-output");
-describe.skipIf(!existsSync(join(spikeDir, "run.json")))("seedKnightFromSpike (integration)", () => {
+const runFile = join(spikeDir, "run.json");
+const hasDayZeroRun =
+  existsSync(runFile) && readFileSync(runFile, "utf8").includes('"animate:idle"');
+describe.skipIf(!hasDayZeroRun)("seedKnightFromSpike (integration)", () => {
   const tempDirs: string[] = [];
   afterEach(() => {
     for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });

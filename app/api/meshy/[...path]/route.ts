@@ -20,8 +20,12 @@ async function proxy(
   request: Request,
   ctx: { params: Promise<{ path: string[] }> },
 ): Promise<Response> {
-  const path = (await ctx.params).path.join("/");
-  if (!path.startsWith("openapi/v1/") && !path.startsWith("openapi/v2/")) {
+  // Resolve before checking: fetch would turn "openapi/v2/../v1" into "openapi/v1".
+  const upstreamUrl = URL.parse(`/${(await ctx.params).path.join("/")}`, MESHY_API_BASE_URL);
+  if (
+    upstreamUrl?.origin !== MESHY_API_BASE_URL ||
+    !upstreamUrl.pathname.startsWith("/openapi/v2/")
+  ) {
     return proxyError("path not allowed", 404);
   }
 
@@ -35,15 +39,18 @@ async function proxy(
 
   let upstream: Response;
   try {
-    upstream = await fetch(`${MESHY_API_BASE_URL}/${path}${new URL(request.url).search}`, {
+    upstream = await fetch(`${upstreamUrl.origin}${upstreamUrl.pathname}${new URL(request.url).search}`, {
       method: request.method,
       headers,
       ...(request.method === "GET" ? {} : { body: await request.text() }),
     });
   } catch {
-    console.error(`[meshy-proxy] network failure reaching Meshy: ${path}`);
+    console.error(`[meshy-proxy] network failure reaching Meshy: ${upstreamUrl.pathname}`);
     return proxyError("upstream network failure", 502);
   }
+
+  // Meshy's pacing hint, on 429s and on unfinished tasks — the client backs off by it.
+  const retryAfter = upstream.headers.get("retry-after");
 
   // upstream.body is already null for null-body statuses (204/205/304), so
   // streaming it through is correct for every status — no buffering.
@@ -51,6 +58,7 @@ async function proxy(
     status: upstream.status,
     headers: {
       "Content-Type": upstream.headers.get("content-type") ?? "application/json",
+      ...(retryAfter !== null ? { "Retry-After": retryAfter } : {}),
       ...NO_STORE,
     },
   });

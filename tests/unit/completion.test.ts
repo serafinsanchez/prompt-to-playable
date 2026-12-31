@@ -10,11 +10,11 @@ import {
   completionReceipt,
   downloadPlan,
   generatedCharacterSource,
+  PLAYGROUND_URL,
   promptSlug,
   runAssetsExpired,
 } from "../../components/pipeline/completion";
 import {
-  ANIMATION_CLIPS,
   PIPELINE_STAGES,
   type PipelineRun,
   type StageId,
@@ -33,9 +33,13 @@ function stage(id: StageId, modelUrl: string | null): StageState {
     precedingTasks: null,
     creditCost: 5,
     modelUrl,
+    thumbnailUrl: null,
     startedAt: START,
     completedAt: START + 60_000,
     error: null,
+    errorCode: null,
+    rigCheck: null,
+    haltReason: null,
   };
 }
 
@@ -49,7 +53,7 @@ function succeededRun(overrides: Partial<PipelineRun> = {}): PipelineRun {
     stages,
     startedAt: START,
     completedAt: START + SIX_MINUTES,
-    creditsSpent: 55,
+    creditsSpent: 36,
     waitingForQueue: false,
     rateLimitBackoffMs: null,
     nextPollAt: null,
@@ -80,81 +84,67 @@ describe("promptSlug", () => {
 });
 
 describe("generatedCharacterSource", () => {
-  it("maps rig + five animate stage URLs onto a CharacterSource", () => {
-    const source = generatedCharacterSource(succeededRun());
-    expect(source).not.toBeNull();
-    expect(source?.rig).toBe("https://assets.example/rig.glb");
-    for (const clip of ANIMATION_CLIPS) {
-      expect(source?.clips[clip]).toBe(`https://assets.example/animate:${clip}.glb`);
-    }
+  it("loads the animate GLB once for both slots — it is the whole character", () => {
+    expect(generatedCharacterSource(succeededRun())).toEqual({
+      rig: "https://assets.example/animate.glb",
+      clips: "https://assets.example/animate.glb",
+    });
   });
 
   it("proxies real assets.meshy.ai URLs — browsers cannot fetch them cross-origin", () => {
     const run = succeededRun();
-    const signed = (id: string) =>
-      `https://assets.meshy.ai/uid/tasks/${id}/output/model.glb?Expires=1&Signature=s__&Key-Pair-Id=K1`;
-    run.stages.rig.modelUrl = signed("rig");
-    for (const clip of ANIMATION_CLIPS) {
-      run.stages[`animate:${clip}`].modelUrl = signed(clip);
-    }
+    const signed =
+      "https://assets.meshy.ai/uid/tasks/animate/output/merged_animations.glb?Expires=1&Signature=s__&Key-Pair-Id=K1";
+    run.stages.animate.modelUrl = signed;
 
-    const source = generatedCharacterSource(run);
-
-    expect(source?.rig).toBe(`/api/meshy-asset?url=${encodeURIComponent(signed("rig"))}`);
-    for (const clip of ANIMATION_CLIPS) {
-      expect(source?.clips[clip]).toBe(
-        `/api/meshy-asset?url=${encodeURIComponent(signed(clip))}`,
-      );
-    }
+    const url = `/api/meshy-asset?url=${encodeURIComponent(signed)}`;
+    expect(generatedCharacterSource(run)).toEqual({ rig: url, clips: url });
   });
 
-  it("returns null when the rig URL is missing", () => {
+  it("returns null when the animate URL is missing", () => {
     const run = succeededRun();
-    run.stages.rig.modelUrl = null;
-    expect(generatedCharacterSource(run)).toBeNull();
-  });
-
-  it("returns null when any clip URL is missing", () => {
-    const run = succeededRun();
-    run.stages["animate:jump"].modelUrl = null;
+    run.stages.animate.modelUrl = null;
     expect(generatedCharacterSource(run)).toBeNull();
   });
 });
 
 describe("downloadPlan", () => {
-  it("leads with the rig, then the five clips, filenames from the prompt slug", () => {
-    const plan = downloadPlan(succeededRun());
-    expect(plan).toHaveLength(6);
-    expect(plan[0]).toMatchObject({
-      shortName: "rig.glb",
-      filename: "a-sky-knight-with-big-wings-rig.glb",
-      url: "https://assets.example/rig.glb",
-    });
-    expect(plan.slice(1).map((entry) => entry.filename)).toEqual(
-      ANIMATION_CLIPS.map((clip) => `a-sky-knight-with-big-wings-${clip}.glb`),
-    );
-    expect(plan.slice(1).map((entry) => entry.shortName)).toEqual(
-      ANIMATION_CLIPS.map((clip) => `${clip}.glb`),
-    );
+  it("leads with the complete character, then the bare rig, filenames from the prompt slug", () => {
+    expect(downloadPlan(succeededRun())).toEqual([
+      {
+        label: "with five clips",
+        shortName: "character.glb",
+        filename: "a-sky-knight-with-big-wings-character.glb",
+        url: "https://assets.example/animate.glb",
+      },
+      {
+        label: "no clips",
+        shortName: "rig.glb",
+        filename: "a-sky-knight-with-big-wings-rig.glb",
+        url: "https://assets.example/rig.glb",
+      },
+    ]);
   });
 
   it("proxies real assets.meshy.ai URLs so the download attribute is honored same-origin", () => {
     const run = succeededRun();
     const signed =
-      "https://assets.meshy.ai/uid/tasks/rig/output/model.glb?Expires=1&Signature=s__&Key-Pair-Id=K1";
-    run.stages.rig.modelUrl = signed;
+      "https://assets.meshy.ai/uid/tasks/animate/output/model.glb?Expires=1&Signature=s__&Key-Pair-Id=K1";
+    run.stages.animate.modelUrl = signed;
 
-    const plan = downloadPlan(run);
-
-    expect(plan[0]?.url).toBe(`/api/meshy-asset?url=${encodeURIComponent(signed)}`);
+    expect(downloadPlan(run)[0]?.url).toBe(`/api/meshy-asset?url=${encodeURIComponent(signed)}`);
   });
 
   it("omits entries whose stage never produced a URL", () => {
     const run = succeededRun();
-    run.stages["animate:emote"].modelUrl = null;
-    const plan = downloadPlan(run);
-    expect(plan).toHaveLength(5);
-    expect(plan.some((entry) => entry.filename.endsWith("-emote.glb"))).toBe(false);
+    run.stages.animate.modelUrl = null;
+    expect(downloadPlan(run).map((entry) => entry.shortName)).toEqual(["rig.glb"]);
+  });
+});
+
+describe("PLAYGROUND_URL", () => {
+  it("is the playground's front door — a deeper page would tie us to one endpoint's flow", () => {
+    expect(PLAYGROUND_URL).toBe("https://www.meshy.ai/api-playground");
   });
 });
 
@@ -181,7 +171,7 @@ describe("runAssetsExpired", () => {
 
 describe("completionReceipt", () => {
   it("reads credits and rounded minutes — numbers are copy", () => {
-    expect(completionReceipt(succeededRun())).toBe("55 credits. 6 minutes. Yours.");
+    expect(completionReceipt(succeededRun())).toBe("36 credits. 6 minutes. Yours.");
   });
 
   it("uses seconds under a minute and singular forms", () => {
@@ -191,6 +181,6 @@ describe("completionReceipt", () => {
 
   it("singular minute at exactly one minute", () => {
     const run = succeededRun({ completedAt: START + 60_000 });
-    expect(completionReceipt(run)).toBe("55 credits. 1 minute. Yours.");
+    expect(completionReceipt(run)).toBe("36 credits. 1 minute. Yours.");
   });
 });

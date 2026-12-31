@@ -9,12 +9,13 @@
  * the rail's running highlight advances (240ms). Presentation only — the
  * store and pipeline logic never wait on it.
  *
- * Pure engine (beatStarts / pruneRegressed / beatPresentation) + a thin
+ * One beat at a time: stages are strictly sequential and a tick lands at most
+ * one of them. Pure engine (startBeat / nextPhase / beatPresentation) + a thin
  * timer-driving hook. Reduced motion creates no beats at all: display equals
  * reality instantly, states stay fully legible.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { PIPELINE_STAGES, type PipelineRun, type StageId } from "../../lib/meshy/types";
 import { usePrefersReducedMotion } from "../scene/use-prefers-reduced-motion";
 import { rowPresentation, type RowKind, type RowPresentation } from "./stage-meta";
@@ -26,49 +27,36 @@ export const BEAT_STAGGER_MS = 60;
 /** Fill → tick → +stagger thumbnail → +stagger rail advance. */
 export const ADVANCE_HOLD_MS = FILL_HOLD_MS + 2 * BEAT_STAGGER_MS;
 
+const TERMINAL = ["succeeded", "refused", "failed"] as const;
+type Terminal = (typeof TERMINAL)[number];
+
 export interface Beat {
-  target: "succeeded" | "failed";
+  stage: StageId;
+  target: Terminal;
   /** filling: ring shows its completed arc; advancing: tick landed, rail still held. */
   phase: "filling" | "advancing";
 }
 
-export type Beats = ReadonlyMap<StageId, Beat>;
+export type RowKinds = Partial<Record<StageId, RowKind>>;
 
-const TERMINAL: readonly RowKind[] = ["succeeded", "failed"];
+const isTerminal = (kind: RowKind | undefined): kind is Terminal =>
+  (TERMINAL as readonly (RowKind | undefined)[]).includes(kind);
 
-/** Stages that flipped to a terminal kind since the last observation. */
-export function beatStarts(
-  prev: ReadonlyMap<StageId, RowKind>,
-  next: ReadonlyMap<StageId, RowKind>,
-): Array<{ stage: StageId; target: Beat["target"] }> {
-  const starts: Array<{ stage: StageId; target: Beat["target"] }> = [];
-  for (const [stage, kind] of next) {
-    if (!TERMINAL.includes(kind)) continue;
-    const before = prev.get(stage);
+/** A beat for the stage that landed since the last observation, if one did. */
+export function startBeat(prev: RowKinds, next: RowKinds): Beat | null {
+  for (const stage of PIPELINE_STAGES) {
+    const before = prev[stage];
+    const target = next[stage];
     // No `before` means first observation (hydrate/resume) — history, not news.
-    if (before === undefined || before === kind || TERMINAL.includes(before)) continue;
-    starts.push({ stage, target: kind as Beat["target"] });
+    if (before === undefined || isTerminal(before) || !isTerminal(target)) continue;
+    return { stage, target, phase: "filling" };
   }
-  return starts;
+  return null;
 }
 
-/** Retry (US-06) resets a stage: its beat must vanish with it — no debris. */
-export function pruneRegressed(
-  beats: Beats,
-  kinds: ReadonlyMap<StageId, RowKind>,
-): Beats {
-  let pruned: Map<StageId, Beat> | null = null;
-  for (const [stage, beat] of beats) {
-    if (kinds.get(stage) === beat.target) continue;
-    pruned ??= new Map(beats);
-    pruned.delete(stage);
-  }
-  return pruned ?? beats;
-}
-
-/** Only linear stages gate the rows after them; the five clips are peers. */
-function gatesAdvance(stage: StageId, beat: Beat): boolean {
-  return beat.target === "succeeded" && !stage.startsWith("animate:");
+/** filling → advancing → done. */
+export function nextPhase(beat: Beat): Beat | null {
+  return beat.phase === "filling" ? { ...beat, phase: "advancing" } : null;
 }
 
 /**
@@ -79,127 +67,81 @@ export function beatPresentation(
   stage: StageId,
   actual: RowPresentation,
   progress: number,
-  beats: Beats,
+  beat: Beat | null,
 ): { presentation: RowPresentation; progress: number } {
-  const own = beats.get(stage);
-  if (own !== undefined && own.phase === "filling") {
-    // The fill: a succeeding ring completes to 100; a failing one freezes
+  if (beat?.stage === stage && beat.phase === "filling") {
+    // The fill: a landing ring completes to 100; a failing one freezes
     // where it died. Either way it still reads as running for one breath.
-    const held = own.target === "succeeded" ? 100 : progress;
+    const held = beat.target === "failed" ? progress : 100;
     return {
       presentation: { kind: "running", meta: `${String(held)}%` },
       progress: held,
     };
   }
 
-  if (actual.kind === "running" || actual.kind === "queued") {
-    const index = PIPELINE_STAGES.indexOf(stage);
-    for (const [beating, beat] of beats) {
-      if (!gatesAdvance(beating, beat)) continue;
-      if (PIPELINE_STAGES.indexOf(beating) < index) {
-        // Held back until the beat resolves — the rail advances as a step
-        // of the choreography, not as a side effect of the poll.
-        return { presentation: { kind: "pending", meta: "" }, progress: 0 };
-      }
-    }
+  if (
+    beat !== null &&
+    (actual.kind === "running" || actual.kind === "queued") &&
+    PIPELINE_STAGES.indexOf(beat.stage) < PIPELINE_STAGES.indexOf(stage)
+  ) {
+    // Held back until the beat resolves — the rail advances as a step
+    // of the choreography, not as a side effect of the poll.
+    return { presentation: { kind: "pending", meta: "" }, progress: 0 };
   }
 
   return { presentation: actual, progress };
 }
 
-function currentKinds(run: PipelineRun): Map<StageId, RowKind> {
-  const kinds = new Map<StageId, RowKind>();
-  for (const stage of PIPELINE_STAGES) {
-    kinds.set(stage, rowPresentation(run.stages[stage]).kind);
-  }
-  return kinds;
-}
-
-function sameKinds(
-  a: ReadonlyMap<StageId, RowKind>,
-  b: ReadonlyMap<StageId, RowKind>,
-): boolean {
-  if (a.size !== b.size) return false;
-  for (const [stage, kind] of a) {
-    if (b.get(stage) !== kind) return false;
-  }
-  return true;
+function currentKinds(run: PipelineRun | null): RowKinds {
+  if (run === null) return {};
+  return Object.fromEntries(
+    PIPELINE_STAGES.map((stage) => [stage, rowPresentation(run.stages[stage]).kind]),
+  );
 }
 
 interface BeatTrack {
   /** run.startedAt of the run these kinds belong to. */
   runKey: number | null;
-  kinds: Map<StageId, RowKind>;
-  beats: Map<StageId, Beat>;
+  kinds: RowKinds;
+  beat: Beat | null;
 }
-
-const IDLE_TRACK: BeatTrack = { runKey: null, kinds: new Map(), beats: new Map() };
 
 /**
  * Timer driver. Observes the run's kinds during render (the codebase's
- * render-time-adjustment pattern — no setState-in-effect), starts beats for
- * fresh terminal transitions, and walks each beat filling → advancing → gone
- * on the DESIGN.md offsets. Returns the active beats for beatPresentation.
+ * render-time-adjustment pattern — no setState-in-effect), starts a beat on a
+ * fresh terminal transition, and walks it filling → advancing → gone on the
+ * DESIGN.md offsets. Returns the active beat for beatPresentation.
  */
-export function useCompletionBeat(run: PipelineRun | null): Beats {
+export function useCompletionBeat(run: PipelineRun | null): Beat | null {
   const reducedMotion = usePrefersReducedMotion();
-  const [track, setTrack] = useState<BeatTrack>(IDLE_TRACK);
+  const [track, setTrack] = useState<BeatTrack>({ runKey: null, kinds: {}, beat: null });
 
   // Render-time observation: diff the store's truth against the last look.
-  const kinds = run === null ? IDLE_TRACK.kinds : currentKinds(run);
+  const kinds = currentKinds(run);
   const runKey = run?.startedAt ?? null;
-  if (runKey !== track.runKey || !sameKinds(kinds, track.kinds)) {
-    const fresh = runKey !== track.runKey;
-    const prev = fresh ? IDLE_TRACK.kinds : track.kinds;
-    const starts = reducedMotion || run === null ? [] : beatStarts(prev, kinds);
-    const beats = new Map(fresh ? [] : pruneRegressed(track.beats, kinds));
-    for (const { stage, target } of starts) beats.set(stage, { target, phase: "filling" });
-    setTrack({ runKey, kinds, beats });
+  const sameRun = runKey === track.runKey;
+  if (!sameRun || PIPELINE_STAGES.some((stage) => kinds[stage] !== track.kinds[stage])) {
+    const started = sameRun && !reducedMotion ? startBeat(track.kinds, kinds) : null;
+    // A retry or re-roll resets the stage: its beat vanishes with it — no debris.
+    const live =
+      sameRun && track.beat !== null && kinds[track.beat.stage] === track.beat.target
+        ? track.beat
+        : null;
+    setTrack({ runKey, kinds, beat: started ?? live });
   }
 
-  // One timer pair per beat, keyed by stage — a sibling clip starting its own
-  // beat must not reset an in-flight fill hold.
-  const scheduled = useRef(new Map<StageId, Array<ReturnType<typeof setTimeout>>>());
-
+  const { beat } = track;
   useEffect(() => {
-    for (const [stage, beat] of track.beats) {
-      if (beat.phase !== "filling" || scheduled.current.has(stage)) continue;
-      const advance = setTimeout(() => {
-        setTrack((current) => {
-          const active = current.beats.get(stage);
-          if (active === undefined || active.phase !== "filling") return current;
-          const beats = new Map(current.beats);
-          beats.set(stage, { ...active, phase: "advancing" });
-          return { ...current, beats };
-        });
-      }, FILL_HOLD_MS);
-      const settle = setTimeout(() => {
-        scheduled.current.delete(stage);
-        setTrack((current) => {
-          if (!current.beats.has(stage)) return current;
-          const beats = new Map(current.beats);
-          beats.delete(stage);
-          return { ...current, beats };
-        });
-      }, ADVANCE_HOLD_MS);
-      scheduled.current.set(stage, [advance, settle]);
-    }
-    // A beat that vanished under its timers (retry, start-over) releases them.
-    for (const [stage, timers] of scheduled.current) {
-      if (track.beats.has(stage)) continue;
-      for (const timer of timers) clearTimeout(timer);
-      scheduled.current.delete(stage);
-    }
-  }, [track.beats]);
+    if (beat === null) return;
+    const timer = setTimeout(
+      () =>
+        setTrack((current) =>
+          current.beat === beat ? { ...current, beat: nextPhase(beat) } : current,
+        ),
+      beat.phase === "filling" ? FILL_HOLD_MS : ADVANCE_HOLD_MS - FILL_HOLD_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [beat]);
 
-  useEffect(() => {
-    const live = scheduled.current;
-    return () => {
-      for (const timers of live.values()) {
-        for (const timer of timers) clearTimeout(timer);
-      }
-    };
-  }, []);
-
-  return track.beats;
+  return beat;
 }

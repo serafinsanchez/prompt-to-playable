@@ -8,8 +8,8 @@
 
 import type { PipelineRun } from "./types";
 
-/** Bump on any breaking change to the PipelineRun shape. v2: remesh stage added (TASK-11). v3: StageState.precedingTasks (US-03b). */
-export const STORAGE_VERSION = 3;
+/** Bump on any breaking change to the PipelineRun shape. v2: remesh stage added (TASK-11). v3: StageState.precedingTasks (US-03b). v4: Meshy API v2 stage graph. */
+export const STORAGE_VERSION = 4;
 
 export const STORAGE_KEY = "prompt-to-playable:pipeline-run";
 

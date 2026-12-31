@@ -3,6 +3,9 @@ import * as THREE from "three";
 import {
   bindCharacterClips,
   CLIP_NAMES,
+  clipsByName,
+  clipUrls,
+  type CharacterSource,
   type ClipName,
 } from "../../components/scene/clip-binding";
 
@@ -48,5 +51,31 @@ describe("bindCharacterClips", () => {
     };
 
     expect(() => bindCharacterClips(rigScene, clips)).toThrowError(/run/);
+  });
+});
+
+describe("clip sources", () => {
+  const perClip: CharacterSource = {
+    rig: "/rig.glb",
+    clips: { idle: "/i.glb", walk: "/w.glb", run: "/r.glb", jump: "/j.glb", emote: "/e.glb" },
+  };
+  const bundled: CharacterSource = { rig: "/rig.glb", clips: "/all.glb" };
+  const set = makeClipSet();
+
+  it("reads one clip from each of the gallery's five files", () => {
+    expect(clipUrls(perClip)).toEqual(["/i.glb", "/w.glb", "/r.glb", "/j.glb", "/e.glb"]);
+    const gltfs = CLIP_NAMES.map((name) => ({ animations: [set[name]] }));
+    expect(clipsByName(perClip, gltfs)).toEqual(set);
+  });
+
+  it("reads all five, in order, from a live run's single file", () => {
+    expect(clipUrls(bundled)).toEqual(["/all.glb"]);
+    const animations = CLIP_NAMES.map((name) => set[name]);
+    expect(clipsByName(bundled, [{ animations }])).toEqual(set);
+  });
+
+  it("reports what a short file is missing instead of shifting clips", () => {
+    const clips = clipsByName(bundled, [{ animations: [set.idle, set.walk] }]);
+    expect(() => bindCharacterClips(new THREE.Group(), clips)).toThrowError(/run, jump, emote/);
   });
 });
