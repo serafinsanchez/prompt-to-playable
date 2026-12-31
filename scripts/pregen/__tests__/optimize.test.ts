@@ -199,15 +199,15 @@ const perClipRun = existsSync(join(spikeDir, "animate-idle.glb"));
 describe.skipIf(!bundledRun && !perClipRun)("spike GLBs (integration)", () => {
   it("optimizes the real character far under the raw file size", async () => {
     const io = await createGalleryIO();
-    const raw = {
-      rig: spikeFile("rig.glb"),
-      clips: bundledRun
-        ? spikeFile("animate.glb")
-        : (Object.fromEntries(
+    const raw = bundledRun
+      ? spikeFile("animate.glb")
+      : {
+          rig: spikeFile("rig.glb"),
+          clips: Object.fromEntries(
             ANIMATION_CLIPS.map((clip) => [clip, spikeFile(`animate-${clip}.glb`)]),
-          ) as Record<(typeof ANIMATION_CLIPS)[number], Uint8Array>),
-    };
-    const triangles = countTriangles(await io.readBinary(raw.rig));
+          ) as Record<(typeof ANIMATION_CLIPS)[number], Uint8Array>,
+        };
+    const triangles = countTriangles(await io.readBinary(raw instanceof Uint8Array ? raw : raw.rig));
 
     const optimized = await optimizeCharacter(io, raw);
     expect(optimized.polyCount).toBe(triangles);

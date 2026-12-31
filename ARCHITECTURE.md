@@ -7,7 +7,7 @@
 **Last updated:** 2026-12-31
 **Status:** V1 scope frozen; Meshy integration moved to API v2
 
-**Verified live:** one character ran end to end on v2 on 2026-12-31: 36 credits, about 4.7 minutes (mesh 1.2 min, check 6 s, texture 1.2 min, rig 27 s, animate 1.6 min), five clips in order. One run is a data point, not an average, and it was driven from Node, not through the deployed app. It asked for 4k textures; the switch to 2k that followed has not had its own live run. The 8 gallery characters are still the original v1 / meshy-6 generations.
+**Verified live:** all eight gallery characters were generated on v2 on 2026-12-31 through this pipeline, at 41 credits each. (The knight went first, as a quad mesh, and was repaired by hand; see the Trade-off log.) Seven took 2.6 to 3 minutes from prompt to five clips; one waited on a slow animation task and took 5.4. The runs were driven from Node, not through the deployed app.
 
 ---
 
@@ -33,7 +33,7 @@ See `docs/PRD.md`. Browser demo for indie web-game devs: text prompt → Meshy p
 | Asset pipeline | @gltf-transform/core + /functions, programmatic NodeIO API (meshopt, prune, resize textures) | Runs in pregen script; guards the <5s first-frame counter-metric. Tool of record settled by day-0 spike — not the CLI. No KTX2: meshopt alone clears the gate (`scripts/pregen/README.md`) |
 | Background jobs / queues | **None** | Client orchestrates; serverless functions stay short-lived |
 | Observability | Vercel defaults + structured `console.error` in proxy (no key/PII) | Nothing more for a 3-day demo |
-| Testing | Vitest (state machine, fixture transports), Playwright with the proxy mocked, a11y smoke | Meshy retired its shared test-mode key on 2026-09-16, so there is no zero-credit live path. Fixture transports are the automated full-graph coverage; `scripts/spike/run-pipeline.ts` with a real key is the live check (36 credits) |
+| Testing | Vitest (state machine, fixture transports), Playwright with the proxy mocked, a11y smoke | Meshy retired its shared test-mode key on 2026-09-16, so there is no zero-credit live path. Fixture transports are the automated full-graph coverage; `scripts/spike/run-pipeline.ts` with a real key is the live check (41 credits) |
 
 ---
 
@@ -44,7 +44,7 @@ No persisted entities. Three client-side shapes matter:
 | Shape | Lives in | Purpose / key fields |
 |---|---|---|
 | `PipelineRun` | Zustand + `localStorage` | One generation attempt: `prompt`, per-stage `{taskId, status, progress, precedingTasks, creditCost, modelUrl, thumbnailUrl, rigCheck, error, errorCode, haltReason}` for mesh / check / texture / rig / animate, timestamps, plus `meshApproved` and `discardedCredits` once the gate is used. Task ids make runs resumable after refresh (Meshy chains by task id). |
-| `GalleryEntry` | `public/gallery/manifest.json` (build-time) | `slug`, `prompt`, `glbPath`, `creditTotal`, `generationSeconds`, per-stage credit breakdown, poly count. Written by pregen script only. The committed entries are v1 receipts (55c, v1 stage names) and stay that way: they record what those characters cost. |
+| `GalleryEntry` | `public/gallery/manifest.json` (build-time) | `slug`, `prompt`, `glbPath`, `creditTotal`, `generationSeconds`, per-stage credit breakdown, poly count. Written by pregen script only. Receipts record what a character really cost, so the parser also accepts v1 stage names, though no committed entry has them now. |
 | `MeshyTask` | transient (API responses) | Mirror of Meshy's task object: `id`, `status` (PENDING → IN_PROGRESS → SUCCEEDED/FAILED/CANCELED), `progress`, `preceding_tasks`, `consumed_credits`, `task_error {code, message}`, and every result under `output`. Typed once in `lib/meshy/types.ts`. |
 
 Conventions: no soft-delete, no audit, no multi-tenancy — nothing to apply them to. `localStorage` schema carries a `version` field so a breaking change can just invalidate old runs.
@@ -79,11 +79,11 @@ Conventions: no soft-delete, no audit, no multi-tenancy — nothing to apply the
 - Tests never reach Meshy: they mock the proxy and use a made-up key. Meshy retired its shared test-mode key on 2026-09-16, so there is no zero-credit live path; the Playground (https://www.meshy.ai/api-playground) and a real key are the only ways to see a real response.
 
 ### Pipeline orchestration (the load-bearing area)
-- Stage graph: `mesh(5c) → check(1c) → [visitor gate] → texture(10c) → rig(5c) → animate(15c)` = **36 credits/character**. Five stages, five tasks, all API v2.
+- Stage graph: `mesh(10c) → check(1c) → [visitor gate] → texture(10c) → rig(5c) → animate(15c)` = **41 credits/character**. Five stages, five tasks, all API v2.
 
 | Stage | Call | Chains from | What it sends |
 |---|---|---|---|
-| `mesh` | `POST /openapi/v2/text-to-3d` | prompt | `meshy-t2.5`, `should_texture: false`, 15,000 triangles, t-pose |
+| `mesh` | `POST /openapi/v2/text-to-3d` | prompt | `meshy-t3`, `topology: "triangle"`, `should_texture: false`, 15,000 triangles, t-pose |
 | `check` | `POST /openapi/v2/rigging/check` | mesh (`input_task_id`) | nothing else; returns riggable, animatable, body type, reasons |
 | `texture` | `POST /openapi/v2/retexture` | mesh (`input_task_id`) | `meshy-7`, PBR, 2k, visitor prompt plus an anti-lettering steer |
 | `rig` | `POST /openapi/v2/rigging` | texture (`input_task_id`) | biped, Mixamo skeleton, 1.7 m |
@@ -91,7 +91,7 @@ Conventions: no soft-delete, no audit, no multi-tenancy — nothing to apply the
 
 - `stageRequests` in `lib/meshy/client.ts` is the single definition of every request body; the client posts it and the API panel displays it. v2 answers unknown parameters with a 400, so nothing speculative goes in a body.
 - Chaining is always by task id — never download-and-reupload. Every read is `GET /openapi/v2/tasks/{id}`, whatever the task type.
-- **The gate.** Browser machines pass `gateMesh: true`: once the mesh and its check are in (6c), the run waits at `awaiting-review`. Approve spends the remaining 30c. Re-roll discards the mesh and its verdict and keeps their credits in the total. A mesh the check turned down (`isPlayable`: riggable, animatable, biped) cannot be approved. Node runners never gate; there a "no" fails the run at `check`.
+- **The gate.** Browser machines pass `gateMesh: true`: once the mesh and its check are in (11c), the run waits at `awaiting-review`. Approve spends the remaining 30c. Re-roll discards the mesh and its verdict and keeps their credits in the total. A mesh the check turned down (`isPlayable`: riggable, animatable, biped) cannot be approved. Node runners never gate; there a "no" fails the run at `check`.
 - **Progress: poll every 5s** through the proxy (`POLL_INTERVAL_MS`, matching the `Retry-After: 5` Meshy sends on unfinished tasks); Meshy's 0–100 `progress` field animates the stage rail. SSE consciously rejected (see Trade-off log). `preceding_tasks` is a queue position: 1 is next, and 0 means the task has left the queue (stored as null).
 - Failure at any stage: halt pipeline, surface Meshy's `task_error.message` verbatim, branch copy on `task_error.code`, note that failed tasks auto-refund. Retry = `retryFailedStage(run)` (pure): it resets only the failed stage and reuses upstream task ids. Two exceptions: a check that worked and said no restarts from `mesh`, because asking again about the same mesh gets the same answer; and a run that halted because polling itself kept failing (`haltReason`) resumes the same task without spending again. Always a user click — never automatic.
 - 429 handling distinguishes `rate_limit_exceeded` (`RateLimitExceededError`: exponential back-off, never sooner than `Retry-After`) from `pending_task_limit_reached` / `concurrent_task_limit_reached` (`TaskLimitReachedError`: surface "queue full, waiting", keep polling at the normal pace). Different copy, different behavior.
@@ -111,7 +111,7 @@ Conventions: no soft-delete, no audit, no multi-tenancy — nothing to apply the
 
 ### Testing
 - Unit (Vitest): pipeline state machine against fixture transports — every branch: happy path, stage failure, both 429 flavors, resume-from-localStorage.
-- Live check: `scripts/spike/run-pipeline.ts` with a real key, 36 credits. Run by hand, never in CI.
+- Live check: `scripts/spike/run-pipeline.ts` with a real key, 41 credits. Run by hand, never in CI.
 - E2E: kit's `tests/a11y.spec.ts` + one Playwright flow (load → gallery character controllable).
 - No mocking of the state machine itself; only the transport is swapped.
 
@@ -137,9 +137,9 @@ Conventions: no soft-delete, no audit, no multi-tenancy — nothing to apply the
 
 ### Bets we're making
 
-- **Bet:** AnimationClips from 5 separate Meshy animation tasks on the same rigged model bind cleanly to one skeleton client-side. **Held** on v1 (day-0 spike, then all 8 gallery characters). v2 returns the five clips in one file instead; that shape is only tested against fixtures.
-- **Bet:** Meshy text-to-3D + rig succeeds often enough on biped prompts that live generation feels reliable. **Held** on v1: 8/8 first-try rigs (`public/gallery/QA.md`). Open again on v2, which uses a different mesh model and pose. *Trigger:* the rig check turns down more than ~30% of biped prompts → revisit the prompt scaffold and mesh parameters.
-- **Bet:** ~55 credits/character fits the trial credit grant. **Closed:** the balance was topped up and the gallery finished at 8 characters. A v2 character costs 36.
+- **Bet:** AnimationClips from 5 separate Meshy animation tasks on the same rigged model bind cleanly to one skeleton client-side. **Held** on v1 (day-0 spike, then all 8 gallery characters). v2 returns the five clips in one file instead, and **held** there too: all 8 characters, with walk and run within 1 degree of straight ahead.
+- **Bet:** Meshy text-to-3D + rig succeeds often enough on biped prompts that live generation feels reliable. **Held** on v1: 8/8 first-try rigs (the v1 QA log, in git history). On v2: 8 of 9 meshes passed the rig check, and every one that passed was rigged first try. The ninth faced backwards, the check said so, and the re-roll passed. *Trigger:* the rig check turns down more than ~30% of biped prompts → revisit the prompt scaffold and mesh parameters.
+- **Bet:** ~55 credits/character fits the trial credit grant. **Closed:** the balance was topped up and the gallery finished at 8 characters. A v2 character costs 41.
 
 ### Deferred decisions
 
@@ -162,6 +162,20 @@ entry and `scripts/spike/README.md` for evidence.
 ## 6. Trade-off log
 
 Append-only. Newest at the top.
+
+### 2026-12-31 — Meshy T3 for the mesh, in triangles
+- **Chose:** `meshy-t3` with `topology: "triangle"` at 15,000 triangles. The mesh goes from 5 to 10 credits, a character from 36 to 41, and the gate from 6 to 11.
+- **Considered:** staying on `meshy-t2.5` (rejected: it is the previous smart-topology model. Meshy's guide lists it for rigged characters, but the only reason it gives is that rigging with `include_fingers` rejects quads. This pipeline doesn't rig fingers, and triangles would satisfy it anyway); `meshy-7.5` (rejected: it is the high-detail model, about 2M faces for 20 credits, and rigging takes at most 380,000 triangles, so it would need the remesh stage back); T3 in its default quads (rejected on evidence, below).
+- **Evidence:** the first T3 character was made in quads. Its rig GLB had all its PBR maps, but its animation GLB, the one file the app loads, had only base color, and every face was flat-shaded. The seven made in triangles kept every map and came back smooth-shaded. One quad run is a small sample; `check-gallery.mts` now fails any v2 character that is missing a map.
+- **Reversibility:** easy (constants in `lib/meshy/client.ts`).
+- **Related:** replaces the model choice in "Generate the mesh at its final size" below. The rest of that entry stands.
+
+### 2026-12-31 — Gallery regenerated on v2, from the animation GLB alone
+- **Chose:** all eight characters remade with the live pipeline. Pregen builds each one, body and clips, from the animation GLB, and no longer uses the rig GLB.
+- **Considered:** the rig GLB for the body plus clips from the animation GLB, as on v1 (rejected: on v2 the two skeletons share bone names but their roots are 90 degrees apart, so the character plays lying on its back. `mergeCharacter` now refuses that pairing); keeping the v1 gallery (rejected: it advertised a pipeline that no longer exists).
+- **Evidence:** `check-gallery.mts` passes on all eight, and each was played and looked at in the app. 339 credits in total: 8 × 41, plus 11 for the re-rolled samurai mesh. First playable frame is 0.7 to 1.4 MB, down from about 2.5 to 3.
+- **Hand repair, disclosed:** the knight is the quad character. His missing maps were copied from his own rig GLB (same geometry and UVs) and his normals were smoothed, instead of paying for a second knight. A re-run of pregen would not reproduce that file.
+- **Reversibility:** the v1 characters are in git history.
 
 ### 2026-12-31 — Everything moves to Meshy API v2
 - **Chose:** every call is `openapi/v2/*`, and the proxy allowlist refuses anything else. All reads go through `GET /openapi/v2/tasks/{id}`, results sit under `task.output`, errors carry a stable `code`. New graph: mesh → check → texture → rig → animate, 36 credits instead of 55.

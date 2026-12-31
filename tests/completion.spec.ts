@@ -50,7 +50,7 @@ function makeSucceededRun(completedAgoMs: number): PipelineRun {
   });
   run.stages.rig.modelUrl = RIG_GLB;
   run.stages.animate.modelUrl = CHARACTER_GLB;
-  return { ...run, status: "succeeded", startedAt, completedAt, creditsSpent: 36 };
+  return { ...run, status: "succeeded", startedAt, completedAt, creditsSpent: 41 };
 }
 
 async function seedRun(page: Page, run: PipelineRun): Promise<void> {
@@ -81,7 +81,7 @@ test("completion state renders receipt, play, and download from a succeeded run"
   const completion = page.getByTestId("completion");
   await expect(completion).toBeVisible();
   await expect(page.getByTestId("completion-receipt")).toHaveText(
-    "36 credits. 6 minutes. Yours.",
+    "41 credits. 6 minutes. Yours.",
   );
   await expect(page.getByTestId("play-generated")).toBeVisible();
   await expect(page.getByTestId("play-generated")).toHaveText("Play it");

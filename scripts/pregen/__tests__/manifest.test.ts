@@ -79,7 +79,7 @@ describe("galleryEntryErrors", () => {
 
   it("enforces the receipt invariant: creditTotal equals the stage sum", () => {
     expect(galleryEntryErrors(validEntry({ creditTotal: 35 })).join()).toContain(
-      "creditTotal 35 != sum of stageCredits 36",
+      "creditTotal 35 != sum of stageCredits 41",
     );
   });
 });
@@ -106,9 +106,9 @@ describe("receiptsFromRun", () => {
     }
 
     expect(receiptsFromRun(run)).toEqual({
-      creditTotal: 36,
+      creditTotal: 41,
       generationSeconds: 50,
-      stageCredits: { mesh: 5, check: 1, texture: 10, rig: 5, animate: 15 },
+      stageCredits: { mesh: 10, check: 1, texture: 10, rig: 5, animate: 15 },
     });
   });
 
@@ -117,8 +117,8 @@ describe("receiptsFromRun", () => {
     for (const stage of PIPELINE_STAGES) {
       Object.assign(run.stages[stage], { creditCost: STAGE_CREDITS[stage], startedAt: 0, completedAt: 1000 });
     }
-    run.discardedCredits = 6;
-    expect(receiptsFromRun(run).creditTotal).toBe(36);
+    run.discardedCredits = 11;
+    expect(receiptsFromRun(run).creditTotal).toBe(41);
   });
 
   it("refuses an incomplete run rather than fabricating receipts", () => {
@@ -167,7 +167,7 @@ describe("committed gallery", () => {
     const manifest = readManifest(galleryDir); // throws if invalid
     const knight = manifest.find((entry) => entry.slug === "knight");
     expect(knight).toBeDefined();
-    expect(knight?.creditTotal).toBe(55);
+    expect(knight?.creditTotal).toBe(41);
 
     // Every path in the manifest must exist on disk, and the rig must be
     // materially smaller than the ~8.5 MB raw download.

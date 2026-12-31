@@ -15,7 +15,7 @@
  * Run: npm run pregen:gameready   (rerun after any gallery regeneration)
  */
 import { readdirSync, unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { Document } from "@gltf-transform/core";
 import { dequantize, textureCompress } from "@gltf-transform/functions";
 import sharp from "sharp";
@@ -26,11 +26,12 @@ import { ANIMATION_CLIPS, type AnimationClip } from "../../lib/meshy/types";
 import { GALLERY_URL_PREFIX, hashedGlbName, readManifest, writeManifest } from "./manifest";
 import { createGalleryIO, formatBytes } from "./optimize";
 
-const GALLERY_DIR = join(process.cwd(), "public", "gallery");
+/** Another gallery (say, a fresh one waiting for review) can be passed as the argument. */
+const GALLERY_DIR = resolve(process.argv[2] ?? join("public", "gallery"));
 export const GAME_READY_MAX_BYTES = 8.5 * 1024 * 1024;
 
 function diskPath(urlPath: string): string {
-  return join(process.cwd(), "public", ...urlPath.split("/").filter(Boolean));
+  return join(GALLERY_DIR, ...urlPath.split("/").filter(Boolean).slice(1));
 }
 
 // Wrapped in main() rather than top-level await: package.json has no
@@ -71,7 +72,14 @@ async function main(): Promise<void> {
         quality: 90,
         slots: /baseColor/,
       }),
-      textureCompress({ encoder: sharp, targetFormat: "png", slots: /^(?!baseColor)/ }),
+      // Normal and metallic-roughness maps have to stay lossless, and as 2048
+      // PNGs the pair alone can break the size gate. 1024 holds up in-game.
+      textureCompress({
+        encoder: sharp,
+        targetFormat: "png",
+        resize: [1024, 1024],
+        slots: /^(?!baseColor)/,
+      }),
     );
 
     // Codec extensions are gone from the data; drop any lingering declarations.

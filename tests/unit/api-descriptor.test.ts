@@ -67,7 +67,7 @@ describe("stageRequest ↔ client sync", () => {
       [`POST ${RIGGING_PATH}`]: [{ body: created("rig-0004") }],
       [`POST ${ANIMATIONS_PATH}`]: [{ body: created("animate-0005") }],
       [`GET ${TASKS_PATH}/:id`]: [
-        { body: succeeded("mesh-0001", 5) },
+        { body: succeeded("mesh-0001", 10) },
         { body: checkSucceeded("check-0002") },
         { body: succeeded("texture-0003", 10) },
         { body: rigSucceeded("rig-0004", 5) },

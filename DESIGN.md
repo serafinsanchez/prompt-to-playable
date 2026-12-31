@@ -53,7 +53,7 @@
 ## Voice
 
 - Short sentences. Confident, technical-plain, a dry half-smile. Linear-changelog meets charm.sh README.
-- Numbers are copy: "36 credits. Five clips. Yours to download."
+- Numbers are copy: "41 credits. Five clips. Yours to download."
 - **Forbidden words:** effortlessly, seamlessly, leverage, empower, unleash, revolutionize, magic, supercharge, blazingly.
 
 ## Forbidden defaults (project-specific)

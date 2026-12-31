@@ -158,11 +158,8 @@ export async function splitClips(
   return clips;
 }
 
-/** Raw downloads: the rig, plus one five-clip GLB (API v2) or one GLB per clip (the v1 spike). */
-export interface RawGlbs {
-  rig: Uint8Array;
-  clips: Uint8Array | Record<AnimationClip, Uint8Array>;
-}
+/** Raw downloads: v2's one animate GLB, or the v1 spike's rig plus one GLB per clip. */
+export type RawGlbs = Uint8Array | { rig: Uint8Array; clips: Record<AnimationClip, Uint8Array> };
 
 export interface OptimizedCharacter {
   rig: Uint8Array;
@@ -174,23 +171,24 @@ export interface OptimizedCharacter {
 
 /** Run the full per-character pass: one rig + five clips. */
 export async function optimizeCharacter(io: NodeIO, raw: RawGlbs): Promise<OptimizedCharacter> {
-  const { glb: rig, polyCount } = await optimizeRigGlb(io, raw.rig);
+  const rawRig = raw instanceof Uint8Array ? raw : raw.rig;
+  const { glb: rig, polyCount } = await optimizeRigGlb(io, rawRig);
 
   let clips: Record<AnimationClip, Uint8Array>;
-  if (raw.clips instanceof Uint8Array) {
-    clips = await splitClips(io, raw.clips);
+  if (raw instanceof Uint8Array) {
+    clips = await splitClips(io, raw);
   } else {
     clips = {} as Record<AnimationClip, Uint8Array>;
     for (const clip of ANIMATION_CLIPS) clips[clip] = await optimizeClipGlb(io, raw.clips[clip]);
   }
 
-  const rawClips = raw.clips instanceof Uint8Array ? [raw.clips] : Object.values(raw.clips);
+  const rawClips = raw instanceof Uint8Array ? [raw] : Object.values(raw.clips);
   return {
     rig,
     clips,
     polyCount,
     stats: {
-      rig: { bytesIn: raw.rig.byteLength, bytesOut: rig.byteLength },
+      rig: { bytesIn: rawRig.byteLength, bytesOut: rig.byteLength },
       clips: { bytesIn: totalBytes(rawClips), bytesOut: totalBytes(Object.values(clips)) },
     },
   };

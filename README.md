@@ -8,7 +8,7 @@
 
 A browser demo that turns a text prompt into a playable game character with the [Meshy API](https://www.meshy.ai): untextured mesh → rig check → PBR texture → auto-rig → five animation clips — then the character drops into a third-person playground. Every stage shows the real API call that made it happen.
 
-Bring your own Meshy key and it generates *your* character. 36 credits, and you approve the mesh after the first 6. The wait is the show: the pipeline rail streams progress, credits, and copyable `curl` for each stage.
+Bring your own Meshy key and it generates *your* character. 41 credits, and you approve the mesh after the first 11. The wait is the show: the pipeline rail streams progress, credits, and copyable `curl` for each stage.
 
 MIT licensed. Built with Next.js, React Three Fiber, and the Meshy API.
 
@@ -31,13 +31,13 @@ Five stages on Meshy's **v2** API, chained by task id: each stage hands its id t
 
 | # | Stage | Endpoint | Key parameters | Credits |
 |---|-------|----------|----------------|---------|
-| 1 | Mesh | `POST /openapi/v2/text-to-3d` | `ai_model: "meshy-t2.5"`, `should_texture: false`, `target_polycount: 15000`, `pose_mode: "t-pose"` | 5 |
+| 1 | Mesh | `POST /openapi/v2/text-to-3d` | `ai_model: "meshy-t3"`, `topology: "triangle"`, `should_texture: false`, `target_polycount: 15000`, `pose_mode: "t-pose"` | 10 |
 | 2 | Rig check | `POST /openapi/v2/rigging/check` | `input_task_id` (the mesh) | 1 |
 | 3 | PBR texture | `POST /openapi/v2/retexture` | `input_task_id` (the mesh), `texture_model: "meshy-7"`, `enable_pbr: true`, `texture_resolution: "2k"` | 10 |
 | 4 | Auto-rig | `POST /openapi/v2/rigging` | `input_task_id` (the textured model), `skeleton_template: "mixamo"`, `height_meters: 1.7` | 5 |
 | 5 | Animate | `POST /openapi/v2/animations` | `rig_task_id`, `action_ids` (idle, walk, run, jump, and a wave) | 15 |
 
-**36 credits total.** The demo pauses after stage 2: you see the mesh and whether Meshy can rig it, 6 credits in, before the other 30 are spent. Failed tasks auto-refund. Every stage is a task you poll at `GET /openapi/v2/tasks/{id}` until `SUCCEEDED`. The last one returns a single GLB holding all five clips.
+**41 credits total.** The demo pauses after stage 2: you see the mesh and whether Meshy can rig it, 11 credits in, before the other 30 are spent. Failed tasks auto-refund. Every stage is a task you poll at `GET /openapi/v2/tasks/{id}` until `SUCCEEDED`. The last one returns a single GLB holding all five clips.
 
 The first stage's request, exactly as the demo sends it for "a bronze knight" (the demo appends the pose and game-asset phrasing to every prompt):
 
@@ -47,7 +47,8 @@ curl -X POST https://api.meshy.ai/openapi/v2/text-to-3d \
   -H "Content-Type: application/json" \
   -d '{
     "prompt": "a bronze knight, full body game character, standing in a neutral pose, symmetrical, empty hands, no held objects, low-poly, game ready",
-    "ai_model": "meshy-t2.5",
+    "ai_model": "meshy-t3",
+    "topology": "triangle",
     "should_texture": false,
     "target_polycount": 15000,
     "pose_mode": "t-pose",
@@ -59,15 +60,16 @@ Every request/response the demo makes is visible in the UI — the API panel nex
 
 ![The robot butler waving on stage beside the gallery, whose receipts list each stage's credit cost](docs/media/hero.png)
 
-*Captured on the original API v1 build. The 55-credit receipts are what those gallery characters really cost; a live run is now 36.*
+*Every number on a gallery receipt is what that character really cost and how long it really took.*
 
 ## A few implementation notes
 
 - **The server never keeps your key.** It lives in browser `sessionStorage` and rides each request as a header through a dumb passthrough proxy (`app/api/meshy/[...path]`) that mirrors Meshy's real REST paths. No accounts, no database, nothing server-held.
 - **Meshy's signed URLs expire after 3 days.** The gallery script downloads every file the moment its task succeeds, and the demo never treats a Meshy URL as permanent.
 - **Rate limits are states, not errors.** `rate_limit_exceeded` backs off, honoring `Retry-After`. `pending_task_limit_reached` waits for a free slot and keeps polling. Each has its own copy in the rail.
-- **The gallery is pre-generated** by [`scripts/pregen`](scripts/pregen), then optimized with gltf-transform so the first playable frame lands fast on ordinary broadband. Its eight characters are still the original API v1 generations (55 credits each).
-- **One live v2 run so far.** On December 31, 2026 a knight went from prompt to five clips in about 4.7 minutes for exactly 36 credits. One run is not an average; yours depends on Meshy's queue. The gallery characters are still from the v1 build.
+- **The gallery is pre-generated** by [`scripts/pregen`](scripts/pregen), then optimized with gltf-transform so the first playable frame lands fast on ordinary broadband. All eight characters were made on the same v2 stages a visitor runs, at 41 credits each.
+- **Live runs take about three minutes.** The eight gallery characters were made on December 31, 2026. Seven took 2.6 to 3 minutes each and one waited on a slow animation task for 5.4. Yours depends on Meshy's queue.
+- **Ask Meshy T3 for triangles if you animate.** T3 makes quads by default. Our knight was made in quads, and he came back from the animation task with his metallic, roughness and normal maps gone. We put them back by hand. The seven characters made in triangles kept theirs.
 
 Deeper docs live in [`docs/`](docs/) — [PRD](docs/PRD.md), [architecture](ARCHITECTURE.md), and the build log.
 

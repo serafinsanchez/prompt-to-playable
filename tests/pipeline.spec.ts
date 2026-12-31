@@ -36,13 +36,17 @@ test("prompt craft hints: action language and held props warn without blocking",
   await expect(page.getByTestId("pipeline-start")).toBeEnabled();
 });
 
-/** Seed a run paused at the mesh gate: mesh + check paid for (6 credits), nothing after. */
-async function seedGate(page: Page, rigCheck: RigCheck): Promise<void> {
+/** Seed a run paused at the mesh gate: mesh + check paid for (11 credits), nothing after. */
+async function seedGate(
+  page: Page,
+  rigCheck: RigCheck,
+  thumbnailUrl: string | null = null,
+): Promise<void> {
   const run = createEmptyRun("a basketball player, full body game character");
   const landed = { status: "succeeded", progress: 100, startedAt: 1, completedAt: 2 } as const;
-  Object.assign(run.stages.mesh, landed, { taskId: "mesh-0001", creditCost: 5 });
+  Object.assign(run.stages.mesh, landed, { taskId: "mesh-0001", creditCost: 10, thumbnailUrl });
   Object.assign(run.stages.check, landed, { taskId: "check-0002", creditCost: 1, rigCheck });
-  Object.assign(run, { status: "awaiting-review", startedAt: 1, creditsSpent: 6 });
+  Object.assign(run, { status: "awaiting-review", startedAt: 1, creditsSpent: 11 });
   await page.addInitScript(
     ([runKey, envelope, keyValue]) => {
       window.localStorage.setItem(runKey, envelope);
@@ -74,19 +78,55 @@ test("mesh gate: a riggable mesh offers approve; re-roll restarts the mesh", asy
   await expect(page.getByTestId("gate-verdict")).toContainText("riggable");
   await expect(page.getByTestId("mesh-gate")).toContainText("30 credits ride on this mesh.");
   await expect(page.getByTestId("gate-approve")).toBeEnabled();
-  await expect(page.getByTestId("gate-reroll")).toHaveText("Re-roll — 6c");
+  await expect(page.getByTestId("gate-reroll")).toHaveText("Re-roll — 11c");
   await expect(page.getByTestId("stage-row-texture")).toHaveAttribute("data-kind", "pending");
   await expect(page.getByTestId("pipeline-start")).toBeDisabled();
   await expect(page.getByTestId("pipeline-start")).toHaveText(/paused/i);
 
   // Re-roll: the gate closes, a fresh mesh task is created, the old verdict is
-  // gone, and the discarded 6 credits stay on the meter.
+  // gone, and the discarded 11 credits stay on the meter.
   await page.getByTestId("gate-reroll").click();
   await expect(page.getByTestId("mesh-gate")).toHaveCount(0);
   await expect(page.getByTestId("stage-row-mesh")).toHaveAttribute("data-kind", "running");
   await expect(page.getByTestId("stage-row-check")).toHaveAttribute("data-kind", "pending");
-  await expect(page.getByTestId("run-readout")).toContainText(/6 credits/);
+  await expect(page.getByTestId("run-readout")).toContainText(/11 credits/);
 });
+
+for (const riggable of [true, false]) {
+  test(`mesh gate on a phone: verdict and next step need no scrolling (${riggable ? "riggable" : "refused"})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    // Any image will do: what matters is that the thumbnail takes its space.
+    await page.route("https://assets.meshy.ai/**", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"/>',
+      }),
+    );
+    await seedGate(
+      page,
+      {
+        riggable,
+        animatable: riggable,
+        animation_type: riggable ? "biped" : "other",
+        reasons: riggable
+          ? []
+          : [{ code: "no_limbs", message: "No limbs could be found on this model." }],
+      },
+      "https://assets.meshy.ai/mesh.png",
+    );
+    await page.goto("/");
+
+    await expect(page.getByTestId("gate-enlarge").locator("img")).toBeVisible();
+    await expect(page.getByTestId("gate-verdict")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("start-over")).toBeInViewport({ ratio: 1 });
+    // In the viewport is not enough: the pinned buttons must not cover it.
+    const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
+    const verdict = await box("gate-verdict");
+    expect(verdict.y + verdict.height).toBeLessThan((await box("gate-reroll")).y);
+  });
+}
 
 test("mesh gate: a refused mesh shows Meshy's reasons and no way to approve", async ({ page }) => {
   await seedGate(page, {
@@ -115,7 +155,7 @@ test("mesh gate: a refused mesh shows Meshy's reasons and no way to approve", as
 /** Meshy behind the proxy, minus Meshy: each task runs for one poll, then succeeds. */
 async function mockMeshy(page: Page): Promise<void> {
   const outputs: Record<string, { credits: number; output: object }> = {
-    "mesh-0001": { credits: 5, output: { model_urls: { glb: "https://assets.meshy.ai/mesh.glb" } } },
+    "mesh-0001": { credits: 10, output: { model_urls: { glb: "https://assets.meshy.ai/mesh.glb" } } },
     "check-0002": {
       credits: 1,
       output: { riggable: true, animatable: true, animation_type: "biped", reasons: [] },

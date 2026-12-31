@@ -40,8 +40,13 @@ async function load(entry: ManifestEntry) {
   return { scene, clips };
 }
 
-const at = (scene: THREE.Object3D, name: string) =>
-  scene.getObjectByName(name)!.getWorldPosition(new THREE.Vector3());
+/** World position of a bone. v2 rigs prefix every name; three drops the colon from "mixamorig:". */
+const at = (scene: THREE.Object3D, name: string) => {
+  const bone = scene.getObjectByName(`mixamorig${name}`) ?? scene.getObjectByName(name);
+  if (!bone) throw new Error(`no bone "${name}"`);
+  return bone.getWorldPosition(new THREE.Vector3());
+};
+const UP = new THREE.Vector3(0, 1, 0);
 
 describe.each(manifest.map((entry) => [entry.slug, entry] as const))("%s", (_, entry) => {
   let scene: THREE.Object3D;
@@ -55,7 +60,7 @@ describe.each(manifest.map((entry) => [entry.slug, entry] as const))("%s", (_, e
     driver = new AnimationDriver(bindCharacterClips(scene, motion.clips), motion);
   });
 
-  /** Travel +Z at `speed` for two seconds after settling; collect both toes and the hips' facing. */
+  /** Travel +Z at `speed` for two seconds after settling; collect both toes and the chest's facing. */
   function travel(speed: number) {
     const step = () => driver.update(DT, { mode: "locomotion", speed, distance: speed * DT });
     for (let i = 0; i < 240; i++) step();
@@ -69,7 +74,9 @@ describe.each(manifest.map((entry) => [entry.slug, entry] as const))("%s", (_, e
         toe.z += speed * DT * i;
         toes[side].push(toe);
       }
-      facing.add(at(scene, "headfront").sub(at(scene, "Head")).setY(0).normalize());
+      // Square to the shoulders, averaged over whole strides so the arm swing cancels.
+      const across = at(scene, "LeftArm").sub(at(scene, "RightArm")).setY(0).normalize();
+      facing.add(across.cross(UP));
     }
     let slide = 0;
     let planted = 0;
@@ -93,7 +100,7 @@ describe.each(manifest.map((entry) => [entry.slug, entry] as const))("%s", (_, e
     expect(nativeSpeed(motion.gaits.walk)).toBeGreaterThan(0.6);
     expect(nativeSpeed(motion.gaits.walk)).toBeLessThan(0.8);
     expect(nativeSpeed(motion.gaits.run)).toBeGreaterThan(3.6);
-    expect(nativeSpeed(motion.gaits.run)).toBeLessThan(4.6);
+    expect(nativeSpeed(motion.gaits.run)).toBeLessThan(4.8);
     expect(motion.flight!.takeoff).toBeCloseTo(0.5, 1);
   });
 

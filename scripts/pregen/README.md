@@ -11,12 +11,15 @@ published example of driving the Meshy pipeline from Node — read
 ## How to run
 
 ```bash
-# rebuild the gallery from spike-output/ — no network, no credits.
-# This is how the committed knight entry was produced.
-npm run pregen -- --offline
+# rebuild the retired v1 knight from the day-0 spike-output/: no network, no credits.
+# Handy for testing the optimizer; it is not how the gallery was made.
+npm run pregen -- --offline --out .pregen/offline
 
-# LIVE: 36 credits per character (mesh 5, check 1, texture 10, rig 5, animate 15).
+# LIVE: 41 credits per character (mesh 10, check 1, texture 10, rig 5, animate 15).
 MESHY_API_KEY=msy_... npm run pregen
+
+# try new prompts or models without touching public/gallery
+MESHY_API_KEY=msy_... npm run pregen -- --out .pregen/gallery --only knight,astronaut
 
 # rebuild the single-file downloads from the gallery files (free, offline)
 npm run pregen:gameready
@@ -24,6 +27,9 @@ npm run pregen:gameready
 # QA every committed character (free, offline)
 npx tsx scripts/pregen/check-gallery.mts
 ```
+
+A live run makes four characters at a time. Both QA scripts take a gallery folder
+as an argument, so a staged gallery can be checked before it replaces the real one.
 
 Live runs are resumable per character: every pipeline snapshot is persisted
 to `.pregen/runs/<slug>.json` (gitignored, versioned via `lib/meshy/storage`).
@@ -34,7 +40,7 @@ do until you add a prompt or remove an entry.
 
 A dropped request is retried on the next poll; after five in a row the run
 stops and says why. If the rig check turns a mesh down, the next attempt makes
-a new mesh, which costs 6 more credits. Each character gets two attempts.
+a new mesh, which costs 11 more credits. Each character gets two attempts.
 
 ## Optimization path chosen: meshopt + texture resize — NO KTX2
 
@@ -65,12 +71,9 @@ for headroom we do not need. Revisit if a future character's rig lands over
 
 `manifest.json` carries real numbers only: per-stage `consumed_credits` as
 reported by each task, and generation seconds (each stage's create-to-finish
-time, summed). The eight committed characters were made on API v1, so their
-`stageCredits` list the v1 stages and total 55. New entries list the five v2
-stages and total 36. The validator accepts either list, never a mix. The
-committed knight entry's receipts come from the day-0 spike's live run
-(`scripts/spike/README.md`, balance 185 → 130): 55 credits, 431s active,
-29,015 tris. Offline mode refuses to run without `spike-output/run.json` —
+time, summed). All eight committed characters list the five v2 stages and total
+41. The validator also accepts the v1 stage list, never a mix. Offline mode
+rebuilds the retired v1 knight with his day-0 receipt (55 credits, 431s) and refuses to run without `spike-output/run.json` —
 receipts are never invented.
 
 ## Files

@@ -38,7 +38,7 @@ export interface RowPresentation {
   meta: string;
 }
 
-/** "1 credit", "36 credits" — numbers are copy (DESIGN.md voice). */
+/** "1 credit", "41 credits" — numbers are copy (DESIGN.md voice). */
 export function creditCount(credits: number): string {
   return `${String(credits)} credit${credits === 1 ? "" : "s"}`;
 }

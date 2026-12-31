@@ -1,18 +1,16 @@
 /**
- * Curated gallery prompts. Guidance baked in from the day-0 spike
- * (`scripts/spike/README.md`):
+ * Curated gallery prompts. What they bake in:
  *
- * - Bipeds, standing upright, arms visible — rig pose estimation succeeded
- *   first-try on this phrasing.
- * - No capes/skirts — loose geometry stretches during the emote wave
- *   (the spike knight's cloak is the cautionary tale).
- * - "low-poly" in a prompt does NOT reduce polycount (spike run 1); density
- *   comes from the mesh stage's `target_polycount`, not the prompt.
+ * - Bipeds, standing upright, hands empty: a held prop fuses to the hand and
+ *   the auto-rigger bends it with the arm.
+ * - No capes, skirts, or cloaks. Loose geometry gets skinned to the legs and
+ *   stretches when the character runs.
+ * - No arm pose. The mesh stage asks for a t-pose, and "arms at sides" in the
+ *   prompt argues with it.
+ * - Density comes from the mesh stage's `target_polycount`, never the prompt.
  *
- * These eight made the committed gallery and are part of its receipts, so
- * don't reword them. They say "arms at sides" because they predate
- * `pose_mode`: a new prompt shouldn't, since the mesh stage now asks for a
- * t-pose.
+ * The gallery cards show these and the manifest records them, so changing one
+ * means regenerating that character.
  */
 
 export interface GalleryPrompt {
@@ -23,44 +21,55 @@ export interface GalleryPrompt {
 
 export const GALLERY_PROMPTS: readonly GalleryPrompt[] = [
   {
-    // Entry #1 is seeded offline from the spike run — same prompt, zero new credits.
     slug: "knight",
     prompt:
-      "low-poly knight in full plate armor, standing upright, arms at sides, facing forward",
+      "knight in fitted full plate armor and a closed helmet, empty hands, standing upright, facing forward",
   },
   {
     slug: "robot-butler",
     prompt:
-      "brass steampunk robot butler with articulated arms, standing upright, arms at sides, facing forward",
+      "brass steampunk robot butler with articulated arms, empty hands, standing upright, facing forward",
   },
   {
     slug: "goblin-scout",
     prompt:
-      "forest goblin scout in fitted leather armor and trousers, standing upright, arms at sides, facing forward",
+      "forest goblin scout in fitted leather armor and trousers, empty hands, standing upright, facing forward",
   },
   {
     slug: "astronaut",
     prompt:
-      "astronaut explorer in an orange spacesuit with backpack, standing upright, arms at sides, facing forward",
+      "astronaut explorer in an orange spacesuit with backpack, empty hands, standing upright, facing forward",
   },
   {
     slug: "shield-maiden",
     prompt:
-      "viking shield-maiden in chainmail shirt and trousers, standing upright, arms at sides, facing forward",
+      "viking shield-maiden in chainmail shirt and trousers, empty hands, standing upright, facing forward",
   },
   {
     slug: "street-samurai",
     prompt:
-      "cyberpunk street samurai in a fitted neon jacket and cargo pants, standing upright, arms at sides, facing forward",
+      "cyberpunk street samurai in a fitted neon jacket and cargo pants, empty hands, standing upright, facing forward",
   },
   {
     slug: "clockwork-puppet",
     prompt:
-      "wooden clockwork puppet adventurer with jointed limbs, standing upright, arms at sides, facing forward",
+      "wooden clockwork puppet adventurer with jointed limbs, empty hands, standing upright, facing forward",
   },
   {
     slug: "desert-ranger",
     prompt:
-      "desert ranger in a fitted tunic and trousers with goggles, standing upright, arms at sides, facing forward",
+      "desert ranger in a fitted tunic and trousers with goggles, empty hands, standing upright, facing forward",
   },
 ];
+
+/**
+ * Characters finish in whatever order Meshy gets to them, but the first entry is
+ * who a cold visitor meets. Entries this list doesn't know go last.
+ */
+export function inPromptOrder<T extends { slug: string }>(entries: readonly T[]): T[] {
+  const rank = (entry: T): number => {
+    const index = GALLERY_PROMPTS.findIndex((prompt) => prompt.slug === entry.slug);
+    return index === -1 ? GALLERY_PROMPTS.length : index;
+  };
+  return [...entries].sort((a, b) => rank(a) - rank(b));
+}

@@ -2,20 +2,20 @@ import * as THREE from "three";
 
 /**
  * Meshy rig GLBs arrive dressed for a web viewer, which fights a lit game
- * scene. What was found on every gallery rig, and what is done about it:
+ * scene. What was found, and what is done about it:
  *
  * 1. `emissiveTexture` is the basecolor at `emissiveFactor [1,1,1]`: the
  *    character glows its own paint so viewers never show black. On our
  *    stage that adds up to pure white. Switched off.
  * 2. `KHR_materials_specular` ships `specularColorFactor [2,2,2]`, doubling
  *    every highlight. Reset to neutral.
- * 3. The gallery's rigs (made on API v1) have no metallic-roughness map, so
- *    the glTF defaults apply: metalness 1, roughness 1. Metalness 1 helps,
+ * 3. A rig without a metallic-roughness map (every API v1 one, or a v2
+ *    texture made without PBR) falls back to the glTF defaults: metalness 1, roughness 1. Metalness 1 helps,
  *    since metal takes no diffuse and a near-white basecolor stops
  *    saturating. Roughness 1 turns reflections into clay, so it is clamped
  *    to where the environment light (StageEnvironment) reads as metal.
  *
- * An API v2 rig does carry the map, which says per pixel what is metal and
+ * The pipeline's own characters, gallery included, do carry the map, which says per pixel what is metal and
  * what is cloth. Its factors are multipliers on that map, so 3 is skipped and
  * only the glow and the highlight boost go. Its paint is also the metal's true
  * color rather than near-white, so it needs a brighter room: see
@@ -32,7 +32,7 @@ export const MESHY_ROUGHNESS_MAX = 0.8;
 
 /**
  * Environment strength for materials with a real metallic-roughness map. The
- * scene's own level is held down for the gallery's near-white metal; at that
+ * scene's own level is held down for unmapped, near-white metal; at that
  * level honest steel renders black, because metal shows only what it reflects.
  */
 export const MAPPED_ENVIRONMENT_INTENSITY = 1;

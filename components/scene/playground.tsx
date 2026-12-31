@@ -24,9 +24,9 @@ const ENVIRONMENT_INTENSITY = 0.25;
 
 /**
  * Image-based lighting from three's built-in RoomEnvironment (zero assets,
- * no network). Metal shows only what it reflects, and the gallery's rigs are
- * all metal as far as glTF knows (see meshy-material.ts); without this they
- * render as flat white.
+ * no network). Metal shows only what it reflects, so without this it renders
+ * black, and an unmapped rig (all metal as far as glTF knows, see
+ * meshy-material.ts) renders flat white.
  * Lighting only: the background/fog stay untouched.
  */
 function StageEnvironment() {
@@ -112,7 +112,7 @@ function LoadingVeil() {
     <div
       role="status"
       data-testid="scene-loading"
-      className={`pointer-events-none absolute inset-0 flex items-end px-6 pb-16 transition-opacity duration-(--duration-normal) ease-(--ease-stage) motion-reduce:transition-none ${
+      className={`pointer-events-none absolute inset-0 flex items-end px-6 pb-24 transition-opacity duration-(--duration-normal) ease-(--ease-stage) motion-reduce:transition-none ${
         done ? "opacity-0" : "opacity-100"
       }`}
     >

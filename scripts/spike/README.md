@@ -7,7 +7,7 @@
 ## How to run
 
 ```bash
-# live: 36 credits per full run (API v2: mesh → check → texture → rig → animate)
+# live: 41 credits per full run (API v2: mesh → check → texture → rig → animate)
 MESHY_API_KEY=msy_... npx tsx scripts/spike/run-pipeline.ts [--prompt "..."]
 
 # verify clip↔skeleton binding of the downloaded GLBs (free, offline)
@@ -15,7 +15,7 @@ npx tsx scripts/spike/check-binding.mts
 ```
 
 GLBs land in `spike-output/` (gitignored) the moment each stage succeeds; the
-rig, plus the animate GLB split into one file per clip, also goes to
+animate GLB, whole for the body and split into one file per clip, also goes to
 `public/spike/` so `/spike` can load them.
 Then open `/spike` (`npm run dev`) — keys 1–5 switch clips.
 

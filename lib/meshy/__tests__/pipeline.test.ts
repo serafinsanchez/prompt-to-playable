@@ -67,7 +67,7 @@ const read = (id: string) => `GET ${TASKS_PATH}/${id}`;
 /** Every stage succeeds on its first poll. Tests override the entries they care about. */
 const HAPPY_TABLE: FixtureTable = {
   [MESH_CREATE]: [{ body: created("mesh-0001") }],
-  [read("mesh-0001")]: [{ body: succeeded("mesh-0001", 5) }],
+  [read("mesh-0001")]: [{ body: succeeded("mesh-0001", 10) }],
   [CHECK_CREATE]: [{ body: created("check-0002") }],
   [read("check-0002")]: [{ body: checkSucceeded("check-0002") }],
   [TEXTURE_CREATE]: [{ body: created("texture-0003") }],
@@ -206,7 +206,7 @@ describe("pipeline happy path", () => {
       ...HAPPY_TABLE,
       [read("mesh-0001")]: [
         { body: task("mesh-0001", "IN_PROGRESS", { progress: 40 }) },
-        { body: succeeded("mesh-0001", 5) },
+        { body: succeeded("mesh-0001", 10) },
       ],
     });
     const { pipeline, calls, set } = harness;
@@ -303,7 +303,7 @@ describe("mesh gate", () => {
   const REROLL_TABLE: FixtureTable = {
     ...HAPPY_TABLE,
     [MESH_CREATE]: [{ body: created("mesh-0001") }, { body: created("mesh-0011") }],
-    [read("mesh-0011")]: [{ body: succeeded("mesh-0011", 5) }],
+    [read("mesh-0011")]: [{ body: succeeded("mesh-0011", 10) }],
     [CHECK_CREATE]: [{ body: created("check-0002") }, { body: created("check-0012") }],
     [read("check-0012")]: [{ body: checkSucceeded("check-0012") }],
   };
@@ -463,7 +463,7 @@ describe("rig check verdict, ungated", () => {
     expect(run.stages.check.error).toMatch(/biped/);
   });
 
-  it("retry starts over from the mesh and keeps the 6 credits counted", async () => {
+  it("retry starts over from the mesh and keeps the 11 credits counted", async () => {
     const halted = await runToRest(harnessWith(checkAnswers(NOT_RIGGABLE)));
 
     const retried = retryFailedStage(halted);
@@ -836,7 +836,7 @@ describe("rate_limit_exceeded", () => {
   it("backs off, stays quiet inside the window, and recovers when throttling stops", async () => {
     const { pipeline, calls, set } = harnessWith({
       ...HAPPY_TABLE,
-      [read("mesh-0001")]: [throttled(), { body: succeeded("mesh-0001", 5) }],
+      [read("mesh-0001")]: [throttled(), { body: succeeded("mesh-0001", 10) }],
     });
     pipeline.start(PROMPT);
     await pipeline.tick(); // creates the mesh task
@@ -894,7 +894,7 @@ describe("rate_limit_exceeded", () => {
     const run = await startAndStep(harness.pipeline, harness.step, 2);
     expect(run.stages.mesh.status).toBe("succeeded");
     expect(run.stages.check).toMatchObject({ status: "pending", taskId: null });
-    expect(run.creditsSpent).toBe(5);
+    expect(run.creditsSpent).toBe(10);
 
     await harness.step();
     expect(harness.pipeline.getRun().stages.check.taskId).toBe("check-0002");
@@ -1032,7 +1032,7 @@ describe("retryFailedStage", () => {
       nextPollAt: null, // polls immediately
       waitingForQueue: false,
       rateLimitBackoffMs: null,
-      creditsSpent: 16,
+      creditsSpent: 21,
     });
     expect(halted).toEqual(before);
   });
@@ -1167,7 +1167,7 @@ describe("refused creates", () => {
       ...HAPPY_TABLE,
       [read("mesh-0001")]: [
         { error: new MeshyApiError(403, null, "edge hiccup") },
-        { body: succeeded("mesh-0001", 5) },
+        { body: succeeded("mesh-0001", 10) },
       ],
     });
     harness.pipeline.start(PROMPT);

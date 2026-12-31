@@ -40,7 +40,8 @@ describe("stageRequests", () => {
       path: "/openapi/v2/text-to-3d",
       body: {
         prompt: "a brave knight",
-        ai_model: "meshy-t2.5",
+        ai_model: "meshy-t3",
+        topology: "triangle",
         should_texture: false,
         target_polycount: 15_000,
         pose_mode: "t-pose",
@@ -107,10 +108,10 @@ describe("stageRequests", () => {
 });
 
 describe("credit constants", () => {
-  it("prices a character at 36, 6 of it before the gate", () => {
-    expect(STAGE_CREDITS).toEqual({ mesh: 5, check: 1, texture: 10, rig: 5, animate: 15 });
-    expect(TOTAL_CREDITS).toBe(36);
-    expect(GATE_CREDITS).toBe(6);
+  it("prices a character at 41, 11 of it before the gate", () => {
+    expect(STAGE_CREDITS).toEqual({ mesh: 10, check: 1, texture: 10, rig: 5, animate: 15 });
+    expect(TOTAL_CREDITS).toBe(41);
+    expect(GATE_CREDITS).toBe(11);
   });
 });
 
@@ -190,7 +191,7 @@ describe("createMeshyClient", () => {
 
 describe("taskGlbUrl", () => {
   it.each([
-    ["mesh and texture", succeeded("mesh-0001", 5), "https://assets.meshy.test/mesh-0001.glb"],
+    ["mesh and texture", succeeded("mesh-0001", 10), "https://assets.meshy.test/mesh-0001.glb"],
     ["rigging", rigSucceeded("rig-0004", 5), "https://assets.meshy.test/rig-0004.glb"],
     [
       "animation",

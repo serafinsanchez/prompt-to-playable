@@ -1,8 +1,7 @@
 /**
- * Offline mode: rebuild the gallery from `spike-output/` with ZERO network
- * and zero credits. This is how the committed knight entry is produced, and
- * how the optimizer + manifest writer stay verifiable without spending
- * anything (TASK-06a constraint: no live generations — TASK-06b owns those).
+ * Offline mode: rebuild the retired v1 knight from the day-0 `spike-output/`
+ * with ZERO network and zero credits. It is how the optimizer + manifest
+ * writer stay verifiable without spending anything (TASK-06a constraint: no live generations — TASK-06b owns those).
  *
  * The receipts are REAL: task ids come from `spike-output/run.json`, credits
  * and timings from the day-0 live run log in `scripts/spike/README.md`
@@ -25,9 +24,12 @@ import {
   type Receipts,
 } from "./manifest";
 import { createGalleryIO, formatBytes, optimizeCharacter } from "./optimize";
-import { GALLERY_PROMPTS } from "./prompts";
 
 export const KNIGHT_SLUG = "knight";
+
+/** What the day-0 run was asked for. Today's knight in prompts.ts is a different character. */
+const KNIGHT_PROMPT =
+  "low-poly knight in full plate armor, standing upright, arms at sides, facing forward";
 
 /**
  * Real receipts from the day-0 spike (scripts/spike/README.md, runs 1 + 2,
@@ -60,7 +62,7 @@ const REQUIRED_RUN_IDS = ["remesh", "rig", ...ANIMATION_CLIPS.map((clip) => `ani
 export interface SeedOptions {
   /** Directory holding the spike GLBs + run.json (gitignored, ~54 MB). */
   spikeDir: string;
-  /** Target gallery directory (normally `public/gallery`). */
+  /** Target gallery directory (never `public/gallery`: that knight is a v2 character). */
   galleryDir: string;
   log?: (line: string) => void;
 }
@@ -90,13 +92,10 @@ export async function seedKnightFromSpike(options: SeedOptions): Promise<Gallery
     log(`  ${name.padEnd(6)} ${formatBytes(bytesIn).padStart(9)} → ${formatBytes(bytesOut)}`);
   }
 
-  const knight = GALLERY_PROMPTS.find((prompt) => prompt.slug === KNIGHT_SLUG);
-  if (!knight) throw new Error(`prompt list has no "${KNIGHT_SLUG}" entry`);
-
   const paths = writeCharacterFiles(galleryDir, KNIGHT_SLUG, optimized);
   const entry: GalleryEntry = {
     slug: KNIGHT_SLUG,
-    prompt: knight.prompt,
+    prompt: KNIGHT_PROMPT,
     glbPath: paths.glbPath,
     clipPaths: paths.clipPaths,
     ...KNIGHT_RECEIPTS,

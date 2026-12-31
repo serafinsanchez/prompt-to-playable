@@ -69,7 +69,7 @@ const checkedStage: Partial<StageState> = {
 
 function failedAtRig() {
   return makeRun("failed", {
-    mesh: succeededStage("mesh-0001", 5, 0),
+    mesh: succeededStage("mesh-0001", 10, 0),
     check: checkedStage,
     texture: succeededStage("texture-0003", 10, 90_000),
     rig: {
@@ -132,7 +132,7 @@ test("moderated prompt: says a retry sends the same words; nothing upstream to k
     "The prompt was rejected by moderation.",
   );
   await expect(page.getByTestId("stage-explainer-mesh")).toContainText("same words");
-  await expect(page.getByTestId("stage-retry-mesh")).toHaveText("Retry mesh — 5 credits.");
+  await expect(page.getByTestId("stage-retry-mesh")).toHaveText("Retry mesh — 10 credits.");
   // First stage — no kept line to render.
   await expect(page.getByTestId("stage-kept-mesh")).toHaveCount(0);
 });
@@ -192,7 +192,7 @@ test("rate limit: the active row backs off with visible mono seconds", async ({
     makeRun(
       "running",
       {
-        mesh: succeededStage("mesh-0001", 5, 0),
+        mesh: succeededStage("mesh-0001", 10, 0),
         check: checkedStage,
         texture: {
           status: "running",
@@ -223,7 +223,7 @@ test("task limit: queue-full on the blocked row, distinct from a queue position"
     makeRun(
       "running",
       {
-        mesh: succeededStage("mesh-0001", 5, 0),
+        mesh: succeededStage("mesh-0001", 10, 0),
         check: checkedStage,
         texture: succeededStage("texture-0003", 10, 90_000),
         // rig create bounced off the account's task limit — no task yet.

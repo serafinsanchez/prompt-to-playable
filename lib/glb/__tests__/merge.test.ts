@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ANIMATION_CLIPS, type AnimationClip } from "../../meshy/types";
 import type { Document } from "@gltf-transform/core";
-import { mergeCharacter, normalizeMaterials } from "../merge";
+import { frameMismatch, mergeCharacter, normalizeMaterials } from "../merge";
 import { addRotationClip, makeClipDoc, makeRigDoc } from "./fixtures";
 
 function makeClips(): Record<AnimationClip, Document> {
@@ -43,6 +43,31 @@ describe("mergeCharacter", () => {
     await expect(mergeCharacter(makeRigDoc(), clips)).rejects.toThrow(
       /clip "walk".*"Pelvis".*missing/,
     );
+  });
+
+  // Meshy v2's rig and animate files: same bone names, roots 90 degrees apart.
+  it("refuses a clip whose skeleton sits in another frame, instead of tipping the character over", async () => {
+    const clips = makeClips();
+    const armature = clips.idle.getRoot().listNodes().find((node) => node.getName() === "Armature");
+    armature?.setRotation([Math.SQRT1_2, 0, 0, Math.SQRT1_2]);
+    await expect(mergeCharacter(makeRigDoc(), clips)).rejects.toThrow(
+      /clip "idle": clip skeleton is turned 90 degrees/,
+    );
+  });
+
+  it("counts a skeleton at the scene root as unrotated", () => {
+    const rooted = makeRigDoc();
+    const nodes = rooted.getRoot().listNodes();
+    const hips = nodes.find((node) => node.getName() === "Hips");
+    if (hips) rooted.getRoot().listScenes()[0].addChild(hips);
+    const turned = makeClips().idle;
+    expect(frameMismatch(rooted, turned)).toBeNull();
+    turned
+      .getRoot()
+      .listNodes()
+      .find((node) => node.getName() === "Armature")
+      ?.setRotation([Math.SQRT1_2, 0, 0, Math.SQRT1_2]);
+    expect(frameMismatch(rooted, turned)).toMatch(/90 degrees/);
   });
 
   it("throws when a clip document has more than one animation", async () => {

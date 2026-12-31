@@ -1,7 +1,7 @@
 /**
  * Spike runner: one biped character through the real pipeline
  * (mesh → check → texture → rig → animate), driven by the same lib/meshy
- * state machine the product uses. 36 credits.
+ * state machine the product uses. 41 credits.
  *
  * Usage:
  *   MESHY_API_KEY=msy_... npx tsx scripts/spike/run-pipeline.ts [--prompt "..."]
@@ -38,7 +38,7 @@ function parseArgs(argv: string[]): { prompt: string } {
 function resolveKey(): string {
   const key = process.env.MESHY_API_KEY;
   if (!key) {
-    console.error("MESHY_API_KEY is not set. Export it; a full run costs 36 credits.");
+    console.error("MESHY_API_KEY is not set. Export it; a full run costs 41 credits.");
     process.exit(1);
   }
   return key;
@@ -103,8 +103,12 @@ async function main(): Promise<void> {
         const { bytes, file } = await download(state.modelUrl, stage);
         const triangles = countTriangles(await io.read(file));
         downloads[stage] = { bytes, file, triangles };
-        if (stage === "rig") copyFileSync(file, join(HARNESS_DIR, "rig.glb"));
-        if (stage === "animate") await writeHarnessClips(io, file);
+        if (stage === "animate") {
+          // The body comes from here too: the rig task's skeleton is turned 90
+          // degrees from this one, so these clips would tip that body over.
+          copyFileSync(file, join(HARNESS_DIR, "rig.glb"));
+          await writeHarnessClips(io, file);
+        }
         console.log(
           `  ↳ saved ${stage}.glb (${(bytes / 1024 / 1024).toFixed(2)} MB, ${triangles.toLocaleString()} tris)`,
         );

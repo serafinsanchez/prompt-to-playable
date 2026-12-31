@@ -97,7 +97,7 @@ test("rail renders mixed states: ticks, verdict, queue-position copy, pending ro
   await seedRun(
     page,
     makeRun("running", {
-      mesh: succeededStage("mesh-0001", 5, 0),
+      mesh: succeededStage("mesh-0001", 10, 0),
       check: checkedStage,
       texture: succeededStage("texture-0003", 10, 90_000),
       // Created but parked in Meshy's shared queue — the honest-copy case.
@@ -118,7 +118,7 @@ test("rail renders mixed states: ticks, verdict, queue-position copy, pending ro
 
   // Succeeded rows: tick kind + real credits · duration + artifact thumbnail.
   await expect(page.getByTestId("stage-row-mesh")).toHaveAttribute("data-kind", "succeeded");
-  await expect(page.getByTestId("stage-row-mesh")).toContainText("5c · 1:22");
+  await expect(page.getByTestId("stage-row-mesh")).toContainText("10c · 1:22");
   await expect(page.getByTestId("artifact-thumb-mesh")).toBeVisible();
   await expect(page.getByTestId("artifact-thumb-texture")).toBeVisible();
 
@@ -148,7 +148,7 @@ test("failed stage: distinct kind, frozen row, verbatim error rendered plainly",
   await seedRun(
     page,
     makeRun("failed", {
-      mesh: succeededStage("mesh-0001", 5, 0),
+      mesh: succeededStage("mesh-0001", 10, 0),
       check: checkedStage,
       texture: succeededStage("texture-0003", 10, 90_000),
       rig: {
@@ -179,7 +179,7 @@ test("reduced motion: rail renders all states with animations stripped (snapshot
   await seedRun(
     page,
     makeRun("running", {
-      mesh: succeededStage("mesh-0001", 5, 0),
+      mesh: succeededStage("mesh-0001", 10, 0),
       check: checkedStage,
       texture: {
         status: "running",
@@ -209,7 +209,7 @@ test("enlarge: thumbnail opens the lightbox, Esc closes it and restores focus", 
   await seedRun(
     page,
     makeRun("running", {
-      mesh: succeededStage("mesh-0001", 5, 0),
+      mesh: succeededStage("mesh-0001", 10, 0),
     }),
   );
   await page.goto("/");
@@ -232,7 +232,7 @@ test("enlarge: thumbnail opens the lightbox, Esc closes it and restores focus", 
   await expect(dialog).toHaveAttribute("role", "dialog");
   await expect(dialog).toHaveAttribute("aria-modal", "true");
   const caption = page.getByTestId("lightbox-caption");
-  await expect(caption).toHaveText("mesh · 5c · 1:22");
+  await expect(caption).toHaveText("mesh · 10c · 1:22");
   // A screen-reader user stepping between stages has no other channel: the
   // dialog's own aria-label doesn't reliably re-announce on an already-
   // focused element (US-08 fix-wave finding D).
@@ -261,7 +261,7 @@ test("enlarge: thumbnail opens the lightbox, Esc closes it and restores focus", 
 });
 
 test("enlarge: scrim click and close button both dismiss", async ({ page }) => {
-  await seedRun(page, makeRun("running", { mesh: succeededStage("mesh-0001", 5, 0) }));
+  await seedRun(page, makeRun("running", { mesh: succeededStage("mesh-0001", 10, 0) }));
   await page.goto("/");
 
   await page.getByTestId("enlarge-mesh").click();
@@ -278,7 +278,7 @@ test("enlarge: no affordance on stages without a mesh artifact", async ({ page }
   await seedRun(
     page,
     makeRun("running", {
-      mesh: succeededStage("mesh-0001", 5, 0),
+      mesh: succeededStage("mesh-0001", 10, 0),
       rig: succeededStage("rig-0004", 5, 180_000),
     }),
   );
@@ -294,7 +294,7 @@ test("enlarge: steps across landed mesh stages and stops at the ends", async ({ 
   await seedRun(
     page,
     makeRun("running", {
-      mesh: succeededStage("mesh-0001", 5, 0, FIXTURE_PNG_MESH),
+      mesh: succeededStage("mesh-0001", 10, 0, FIXTURE_PNG_MESH),
       check: checkedStage,
       texture: succeededStage("texture-0003", 10, 90_000, FIXTURE_PNG_TEXTURE),
     }),
@@ -311,7 +311,7 @@ test("enlarge: steps across landed mesh stages and stops at the ends", async ({ 
   await expect(page.getByTestId("lightbox-next")).toBeDisabled();
 
   await page.getByTestId("lightbox-prev").click();
-  await expect(caption).toHaveText("mesh · 5c · 1:22");
+  await expect(caption).toHaveText("mesh · 10c · 1:22");
   await expect(image).toHaveAttribute("src", FIXTURE_PNG_MESH);
   await expect(page.getByTestId("lightbox-prev")).toBeDisabled();
 
@@ -321,7 +321,7 @@ test("enlarge: steps across landed mesh stages and stops at the ends", async ({ 
   await page.keyboard.press("ArrowRight");
   await expect(caption).toHaveText("texture · 10c · 1:22");
   await page.keyboard.press("ArrowLeft");
-  await expect(caption).toHaveText("mesh · 5c · 1:22");
+  await expect(caption).toHaveText("mesh · 10c · 1:22");
   await expect(image).toHaveAttribute("src", FIXTURE_PNG_MESH);
 
   // One dot per landed artifact, current one marked.
@@ -339,7 +339,7 @@ test("enlarge: steps across landed mesh stages and stops at the ends", async ({ 
 });
 
 test("enlarge: a lone artifact has no live arrows", async ({ page }) => {
-  await seedRun(page, makeRun("running", { mesh: succeededStage("mesh-0001", 5, 0) }));
+  await seedRun(page, makeRun("running", { mesh: succeededStage("mesh-0001", 10, 0) }));
   await page.goto("/");
 
   await page.getByTestId("enlarge-mesh").click();
@@ -362,7 +362,7 @@ test("enlarge: a dead thumbnail image falls back to the GLB snapshot render", as
     page,
     makeRun("running", {
       mesh: {
-        ...succeededStage("mesh-0001", 5, 0),
+        ...succeededStage("mesh-0001", 10, 0),
         // Same-origin 404 — deterministic, no real network dependency. A
         // real gallery mesh backs the fallback render so this is an actual
         // successful WebGL snapshot, not just a state-machine assertion.
@@ -393,7 +393,7 @@ test("enlarge: stepping to a null-thumbnail artifact clears the stale image and 
       // real rendered snapshot before we step away from it — otherwise this
       // test can't reproduce finding B (there'd be nothing stale to leak).
       mesh: {
-        ...succeededStage("mesh-0001", 5, 0),
+        ...succeededStage("mesh-0001", 10, 0),
         thumbnailUrl: null,
         modelUrl: KNIGHT_RIG,
       },
@@ -427,7 +427,7 @@ test("enlarge: stepping to a null-thumbnail artifact clears the stale image and 
 });
 
 test("enlarge: the dialog portals to document.body", async ({ page }) => {
-  await seedRun(page, makeRun("running", { mesh: succeededStage("mesh-0001", 5, 0) }));
+  await seedRun(page, makeRun("running", { mesh: succeededStage("mesh-0001", 10, 0) }));
   await page.goto("/");
 
   await page.getByTestId("enlarge-mesh").click();
@@ -441,7 +441,7 @@ test("enlarge: the dialog portals to document.body", async ({ page }) => {
 test("enlarge: the enlarged image is meaningfully larger than the rail thumbnail at both breakpoints", async ({
   page,
 }) => {
-  await seedRun(page, makeRun("running", { mesh: succeededStage("mesh-0001", 5, 0) }));
+  await seedRun(page, makeRun("running", { mesh: succeededStage("mesh-0001", 10, 0) }));
 
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/");
@@ -470,7 +470,7 @@ test("mesh gate: the review image opens the lightbox", async ({ page }) => {
   await seedRun(
     page,
     makeRun("awaiting-review", {
-      mesh: succeededStage("mesh-0001", 5, 0),
+      mesh: succeededStage("mesh-0001", 10, 0),
       check: checkedStage,
     }),
   );
@@ -482,7 +482,7 @@ test("mesh gate: the review image opens the lightbox", async ({ page }) => {
 
   await enlarge.click();
   await expect(page.getByTestId("artifact-lightbox")).toBeVisible();
-  await expect(page.getByTestId("lightbox-caption")).toHaveText("mesh · 5c · 1:22");
+  await expect(page.getByTestId("lightbox-caption")).toHaveText("mesh · 10c · 1:22");
   // Only the mesh has landed at the gate — nothing to step to.
   await expect(page.getByTestId("lightbox-next")).toBeDisabled();
 

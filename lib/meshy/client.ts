@@ -20,14 +20,20 @@ export const TASKS_PATH = "/openapi/v2/tasks";
 export const BALANCE_PATH = "/openapi/v2/balance";
 
 /**
- * Meshy's pick for "a game character to rig and animate" (docs.meshy.ai
- * models page): a smart-topology model that builds the mesh at a game-ready
- * face count with edge flow for deformation. That's why there is no remesh
- * stage — decimating a dense sculpt afterwards is what it replaces. Pinned,
- * not an alias, so runs are reproducible and the API panel teaches a choice.
+ * Meshy's newest smart-topology model: it builds the mesh at a game-ready face
+ * count, so there is no remesh stage decimating a dense sculpt afterwards. The
+ * docs still suggest meshy-t2.5 for rigged characters because it can't make
+ * quads, which finger bones reject; asking T3 for triangles settles that too.
+ * Pinned, not an alias, so runs are reproducible and the panel teaches a choice.
  */
-export const MESH_AI_MODEL = "meshy-t2.5";
-/** T2.5's own default budget in triangles (range 100–30,000), sent so the panel shows it. */
+export const MESH_AI_MODEL = "meshy-t3";
+/**
+ * T3 makes quads unless told otherwise. A GLB stores triangles either way, and
+ * for a quad mesh Meshy's animate GLB came back with the base color alone: the
+ * metallic-roughness and normal maps we had paid for were gone.
+ */
+export const MESH_TOPOLOGY = "triangle";
+/** T3's own default budget in triangles (range 100–50,000), sent so the panel shows it. */
 export const MESH_TARGET_POLYCOUNT = 15_000;
 /** Limbs clear of the torso give auto-skinning the cleanest weights. */
 export const MESH_POSE_MODE = "t-pose";
@@ -86,6 +92,7 @@ export const stageRequests = {
     body: {
       prompt,
       ai_model: MESH_AI_MODEL,
+      topology: MESH_TOPOLOGY,
       should_texture: false,
       target_polycount: MESH_TARGET_POLYCOUNT,
       pose_mode: MESH_POSE_MODE,

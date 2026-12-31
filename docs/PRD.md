@@ -92,7 +92,7 @@ The most important section. Every "out" has a one-sentence reason. Out is the de
 
 ### Mandatory integrations (V1)
 
-- Meshy API v2 only: Text to 3D (mesh only), Rigging Check, Retexture, Rigging, and Animation, plus the shared task and balance reads. 36 credits per character. Nothing else.
+- Meshy API v2 only: Text to 3D (mesh only), Rigging Check, Retexture, Rigging, and Animation, plus the shared task and balance reads. 41 credits per character. Nothing else.
 
 ### Budget / team
 
@@ -123,7 +123,7 @@ The most important section. Every "out" has a one-sentence reason. Out is the de
 **Drift addressed:**
 - §6 required preview, refine, and an optional remesh. Those v1-era steps are going away, so the integration list now names the five v2 endpoints the pipeline calls.
 - §3.2 described four stages and no pause. The live pipeline has five, and it pauses for the visitor once the mesh and its rig check are in.
-- §5 quoted ~10 minutes for a live run. That figure came from v1 planning. It is now labeled as history. The one live v2 run (2026-12-31) took about 4.7 minutes, which is a data point and not a target.
+- §5 quoted ~10 minutes for a live run. That figure came from v1 planning. It is now labeled as history. Eight timed v2 runs (2026-12-31) took 2.6 to 5.4 minutes, which is a record and not a target.
 - §6 pointed at `docs/ARCHITECTURE.md`; the file is at the repo root.
 
 **Updates applied to PRD:**
@@ -136,8 +136,9 @@ The most important section. Every "out" has a one-sentence reason. Out is the de
 - Filed TASK-13 (first live v2 run) in the [backlog](backlog.md#inbox).
 
 **Carried forward:**
-- The eight gallery characters are still the original v1 generations, and §3.6's receipts show what they cost then (55 credits each). Regenerating them on v2 is undecided.
-- §5's secondary metric is unverified on v2 until TASK-13 runs.
+- §5's secondary metric is unverified on v2 until a visitor-key run goes through the deployed app (TASK-13).
+
+**Same day, after the first gallery run:** the mesh model moved to Meshy T3, so a character costs 41 credits (§6), and all eight gallery characters were regenerated on v2. Their §3.6 receipts now read 41 credits.
 
 ### 2026-08-03 — Initial PRD
 

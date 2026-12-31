@@ -7,8 +7,10 @@
  * - the rig GLB decodes (meshopt) and still carries its textures;
  * - each of the five clip GLBs holds exactly one animation whose channel
  *   target nodes ALL exist in the rig skeleton (zero missing = clips bind);
+ * - each clip's skeleton sits in the same frame as the rig's (else he lies down);
  * - walk and run travel along +Z, in the clip files and in the merged download
  *   (anything else plays as sideways foot slide);
+ * - an API v2 character still has its metallic-roughness and normal maps;
  * - clip durations, flagging the short run loop (~0.77s — strobe QA note).
  *
  * Run: npx tsx scripts/pregen/check-gallery.mts
@@ -16,7 +18,7 @@
  */
 
 import { readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import {
   LOCOMOTION_CLIPS,
@@ -24,15 +26,17 @@ import {
   offAxisClips,
   travelYawDegrees,
 } from "../../lib/glb/gait";
+import { frameMismatch } from "../../lib/glb/merge";
 import { ANIMATION_CLIPS } from "../../lib/meshy/types";
 import { assertValidManifest } from "./manifest";
 import { createGalleryIO } from "./optimize";
 
-const GALLERY_DIR = join(process.cwd(), "public", "gallery");
+/** Another gallery (say, a fresh one waiting for review) can be passed as the argument. */
+const GALLERY_DIR = resolve(process.argv[2] ?? join("public", "gallery"));
 
-/** Manifest paths are URL paths (/gallery/...); map them onto public/. */
+/** Manifest paths are URL paths (/gallery/...); map them onto GALLERY_DIR. */
 function diskPath(urlPath: string): string {
-  return join(process.cwd(), "public", ...urlPath.split("/").filter(Boolean));
+  return join(GALLERY_DIR, ...urlPath.split("/").filter(Boolean).slice(1));
 }
 
 const manifest: unknown = JSON.parse(readFileSync(join(GALLERY_DIR, "manifest.json"), "utf8"));
@@ -71,6 +75,8 @@ for (const entry of manifest) {
       if (input) duration = Math.max(duration, input.getMax([0])[0] ?? 0);
     }
     if (missing.length > 0) failures += 1;
+    const mismatch = frameMismatch(rig, doc);
+    if (mismatch !== null) failures += 1;
 
     let travel = "";
     if ((LOCOMOTION_CLIPS as readonly string[]).includes(clip)) {
@@ -81,7 +87,8 @@ for (const entry of manifest) {
     }
     clipReports.push(
       `${clip} ${duration.toFixed(2)}s targets=${String(targets.size)}${travel}` +
-        (missing.length > 0 ? ` MISSING=${missing.slice(0, 5).join(",")}` : ""),
+        (missing.length > 0 ? ` MISSING=${missing.slice(0, 5).join(",")}` : "") +
+        (mismatch !== null ? ` ${mismatch.toUpperCase()}` : ""),
     );
   }
 
@@ -92,6 +99,19 @@ for (const entry of manifest) {
   if (textures.length === 0) {
     console.log(`${entry.slug}: WARNING — rig has no textures (optimization stripped them?)`);
     failures += 1;
+  }
+
+  // Texture is a paid stage that makes PBR maps. Meshy's animate GLB has been
+  // seen without them, and the character still looks plausible, just flat.
+  if ("texture" in entry.stageCredits) {
+    const flat = rig
+      .getRoot()
+      .listMaterials()
+      .filter((m) => m.getMetallicRoughnessTexture() === null || m.getNormalTexture() === null);
+    if (flat.length > 0) {
+      console.log(`${entry.slug}: metallic-roughness or normal map MISSING`);
+      failures += 1;
+    }
   }
 
   // US-10: the game-ready single-file GLB, gated on the spec's contract.

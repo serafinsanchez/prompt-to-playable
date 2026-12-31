@@ -84,7 +84,7 @@ export function runAssetsExpired(run: PipelineRun, now: number): boolean {
   return run.completedAt !== null && now - run.completedAt > ASSET_EXPIRY_MS;
 }
 
-/** "36 credits. 6 minutes. Yours." — the payoff line (DESIGN.md voice). */
+/** "41 credits. 6 minutes. Yours." — the payoff line (DESIGN.md voice). */
 export function completionReceipt(run: PipelineRun): string {
   const credits = creditCount(run.creditsSpent);
   if (run.startedAt === null || run.completedAt === null) {

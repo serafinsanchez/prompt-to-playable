@@ -115,7 +115,7 @@ function happyTable(): FixtureTable {
     [`POST ${RIGGING_PATH}`]: [{ body: created("rig-0004") }],
     [`POST ${ANIMATIONS_PATH}`]: [{ body: created("animate-0005") }],
     [POLL]: [
-      { body: succeeded("mesh-0001", 5) },
+      { body: succeeded("mesh-0001", 10) },
       { body: checkSucceeded("check-0002") },
       { body: succeeded("texture-0003", 10) },
       { body: rigSucceeded("rig-0004", 5) },
@@ -294,9 +294,9 @@ describe("mesh gate", () => {
       [`POST ${TEXT_TO_3D_PATH}`]: [{ body: created("mesh-0001") }, { body: created("mesh-0006") }],
       [`POST ${RIG_CHECK_PATH}`]: [{ body: created("check-0002") }, { body: created("check-0007") }],
       [POLL]: [
-        { body: succeeded("mesh-0001", 5) },
+        { body: succeeded("mesh-0001", 10) },
         { body: checkSucceeded("check-0002", { riggable: false, animatable: false }) },
-        { body: succeeded("mesh-0006", 5) },
+        { body: succeeded("mesh-0006", 10) },
         { body: checkSucceeded("check-0007") },
       ],
     });
@@ -524,7 +524,7 @@ describe("retry", () => {
       ...happyTable(),
       [`POST ${RIGGING_PATH}`]: [{ body: created("rig-0004") }, { body: created("rig-0006") }],
       [POLL]: [
-        { body: succeeded("mesh-0001", 5) },
+        { body: succeeded("mesh-0001", 10) },
         { body: checkSucceeded("check-0002") },
         { body: succeeded("texture-0003", 10) },
         { body: failed("rig-0004", "Pose estimation failed", "model_not_riggable") },

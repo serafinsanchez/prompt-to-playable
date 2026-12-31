@@ -68,13 +68,14 @@ One concept per file. Avoid large god-files; split when a file grows past ~250 l
 ## Conventions
 
 - Every Meshy call is **API v2**. v1 and Text to 3D's preview/refine modes stop working on 2027-03-15; never add a call to them. Read any task at `GET /openapi/v2/tasks/{id}`; results are under `task.output`.
-- Stages: `mesh` (5) → `check` (1) → visitor gate → `texture` (10) → `rig` (5) → `animate` (15) = 36 credits. `animate` is one task with five `action_ids` and returns one GLB. `lib/meshy/types.ts` owns the prices; don't hardcode them.
-- Chain stages by task id (`input_task_id`, then `rig_task_id` for animate) — never download-and-reupload. `stageRequests` in `lib/meshy/client.ts` is the only place a request body is defined.
+- Stages: `mesh` (10) → `check` (1) → visitor gate → `texture` (10) → `rig` (5) → `animate` (15) = 41 credits. `animate` is one task with five `action_ids` and returns one GLB. `lib/meshy/types.ts` owns the prices; don't hardcode them.
+- Chain stages by task id (`input_task_id`, then `rig_task_id` for animate) — never download-and-reupload. The mesh is `meshy-t3` with `topology: "triangle"`: a quad mesh lost its metallic-roughness and normal maps in the animation GLB. `stageRequests` in `lib/meshy/client.ts` is the only place a request body is defined.
 - The proxy mirrors Meshy's real REST paths and stays a dumb passthrough — no invented API surface, no server-side orchestration, no server-held keys.
 - The user's API key: React state + `sessionStorage` only; sent as `x-meshy-key`; never logged, never in URLs. Tests mock the proxy with a made-up key; Meshy retired its shared test-mode key on 2026-09-16, so any live call needs a real key and spends credits.
 - Poll tasks every 5s; treat `rate_limit_exceeded` (back off, honor `Retry-After`) and `pending_task_limit_reached` / `concurrent_task_limit_reached` (wait, keep polling) as different states with different copy.
+- Build everything from the animate GLB (rig and clips together). Its skeleton is turned 90° from the rig GLB's, so clips from one never go on the other.
 - Download Meshy assets immediately on `SUCCEEDED` — signed URLs die after 3 days; never persist a Meshy URL as if permanent.
-- All pipeline/API/credit UI text is mono (`DESIGN.md`); numbers are copy ("36 credits. Five clips."). Never quote a run time nobody measured: v2 has one timed run (about 4.7 minutes, 2026-12-31), which is not an average.
+- All pipeline/API/credit UI text is mono (`DESIGN.md`); numbers are copy ("41 credits. Five clips."). Never quote a run time nobody measured: eight v2 runs were timed on 2026-12-31 (seven took 2.6 to 3 minutes, one 5.4).
 
 ## What success looks like
 

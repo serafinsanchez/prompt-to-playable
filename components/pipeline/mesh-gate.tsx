@@ -70,6 +70,16 @@ export function MeshGate() {
       <h3 className="font-mono text-xs uppercase tracking-caps text-accent">
         Mesh check
       </h3>
+      {/* Above the thumbnail: on a phone, anything below it starts off screen,
+          and a missing approve button needs its reason next to it. */}
+      <p
+        data-testid="gate-verdict"
+        className={`font-mono text-xs ${playable ? "text-success" : "text-warning"}`}
+      >
+        {playable
+          ? "Rig check: riggable, two legs."
+          : `Rig check: no. ${check !== null ? describeRigCheck(check) : ""}`}
+      </p>
 
       {/* Meshy's pre-rendered PNG, big enough to judge pose and symmetry. The
           aspect box is reserved up front so the image decoding never shoves
@@ -84,7 +94,7 @@ export function MeshGate() {
           onClick={() => {
             setEnlarged(true);
           }}
-          className={`block aspect-square w-full cursor-zoom-in overflow-hidden rounded-sm border border-border bg-background transition-colors duration-(--duration-fast) ease-(--ease-stage) hover:border-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent active:scale-95 active:border-accent motion-reduce:transition-none motion-reduce:active:scale-100 ${
+          className={`block aspect-square w-48 self-center cursor-zoom-in md:w-full overflow-hidden rounded-sm border border-border bg-background transition-colors duration-(--duration-fast) ease-(--ease-stage) hover:border-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent active:scale-95 active:border-accent motion-reduce:transition-none motion-reduce:active:scale-100 ${
             thumbState === "loading" ? "animate-pulse motion-reduce:animate-none" : ""
           }`}
         >
@@ -116,9 +126,6 @@ export function MeshGate() {
 
       {playable ? (
         <>
-          <p data-testid="gate-verdict" className="font-mono text-xs text-success">
-            Rig check: riggable, two legs.
-          </p>
           <p className="font-mono text-xs text-foreground">
             Bare geometry, no color yet. Standing in a T-pose? Two arms, two
             legs? Hands empty and clear of the body?
@@ -128,14 +135,9 @@ export function MeshGate() {
           </p>
         </>
       ) : (
-        <>
-          <p data-testid="gate-verdict" className="font-mono text-xs text-warning">
-            Rig check: no. {check !== null && describeRigCheck(check)}
-          </p>
-          <p className="font-mono text-xs text-foreground">
-            A re-roll repeats the same prompt. Start over to change it.
-          </p>
-        </>
+        <p className="font-mono text-xs text-foreground">
+          A re-roll repeats the same prompt. Start over to change it.
+        </p>
       )}
 
       {blocked && (

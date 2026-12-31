@@ -36,7 +36,7 @@ function happyTable(): FixtureTable {
     [`POST ${ANIMATIONS_PATH}`]: [{ body: created("animate-0005") }],
     [`GET ${TASKS_PATH}/mesh-0001`]: [
       { body: task("mesh-0001", "IN_PROGRESS", { progress: 40 }) },
-      { body: succeeded("mesh-0001", 5) },
+      { body: succeeded("mesh-0001", 10) },
     ],
     [`GET ${TASKS_PATH}/check-0002`]: [{ body: checkSucceeded("check-0002") }],
     [`GET ${TASKS_PATH}/texture-0003`]: [{ body: succeeded("texture-0003", 10) }],
@@ -80,19 +80,15 @@ async function failOnce(table: FixtureTable): Promise<PipelineRun> {
 }
 
 describe("generateCharacter happy path", () => {
-  it("drives the state machine to success and downloads the rig and the one animate GLB", async () => {
+  it("drives the state machine to success and downloads only the animate GLB, which is the whole character", async () => {
     const { deps, saved, fetched } = testDeps(happyTable());
 
     const result = await generateCharacter(SPEC, deps);
 
     expect(result.run.status).toBe("succeeded");
-    expect(result.run.creditsSpent).toBe(36);
-    expect(fetched).toEqual([
-      "https://assets.meshy.test/rigging-0004.glb",
-      "https://assets.meshy.test/animate-0005.glb",
-    ]);
-    expect(new TextDecoder().decode(result.rig)).toContain("rigging-0004");
-    expect(new TextDecoder().decode(result.clips)).toContain("animate-0005");
+    expect(result.run.creditsSpent).toBe(41);
+    expect(fetched).toEqual(["https://assets.meshy.test/animate-0005.glb"]);
+    expect(new TextDecoder().decode(result.character)).toContain("animate-0005");
     // Resumability: the snapshot was persisted after every tick, ending terminal.
     expect(saved[saved.length - 1].status).toBe("succeeded");
     expect(saved[saved.length - 1].stages.mesh.taskId).toBe("mesh-0001");
@@ -103,13 +99,13 @@ describe("generateCharacter happy path", () => {
     // that rewrite must never leak into the isomorphic pipeline state this
     // Node runner downloads from (ARCHITECTURE §3 module table).
     const signed =
-      "https://assets.meshy.ai/uid/tasks/rigging-0004/output/model.glb?Expires=1&Signature=s__&Key-Pair-Id=K1";
+      "https://assets.meshy.ai/uid/tasks/animate-0005/output/model.glb?Expires=1&Signature=s__&Key-Pair-Id=K1";
     const table = happyTable();
-    table[`GET ${TASKS_PATH}/rigging-0004`] = [
+    table[`GET ${TASKS_PATH}/animate-0005`] = [
       {
-        body: task("rigging-0004", "SUCCEEDED", {
-          consumed_credits: 5,
-          output: { rigged_character_glb_url: signed },
+        body: task("animate-0005", "SUCCEEDED", {
+          consumed_credits: 15,
+          output: { animation_glb_url: signed },
         }),
       },
     ];
@@ -128,7 +124,7 @@ describe("generateCharacter resume", () => {
     stored.status = "running";
     stored.startedAt = 0;
     const paid = [
-      ["mesh", "mesh-0001", 5],
+      ["mesh", "mesh-0001", 10],
       ["check", "check-0002", 1],
       ["texture", "texture-0003", 10],
       ["rig", "rigging-0004", 5],
@@ -150,8 +146,7 @@ describe("generateCharacter resume", () => {
 
     expect(result.run.status).toBe("succeeded");
     expect(creates()).toEqual([ANIMATIONS_PATH]);
-    // The rig GLB is re-fetched from the stored URL (still within its 3 days).
-    expect(fetched).toContain("https://assets.meshy.test/rigging-0004.glb");
+    expect(fetched).toEqual(["https://assets.meshy.test/animate-0005.glb"]);
   });
 
   it("ignores a stored run whose prompt no longer matches the curated list", async () => {
@@ -207,8 +202,8 @@ describe("generateCharacter failure", () => {
     const result = await generateCharacter(SPEC, retry.deps);
 
     expect(retry.creates()[0]).toBe(TEXT_TO_3D_PATH);
-    expect(result.run.discardedCredits).toBe(6);
-    expect(result.run.creditsSpent).toBe(42);
+    expect(result.run.discardedCredits).toBe(11);
+    expect(result.run.creditsSpent).toBe(52);
   });
 
   it("rides out a dropped request instead of failing the character", async () => {

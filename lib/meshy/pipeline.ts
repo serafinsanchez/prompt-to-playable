@@ -60,7 +60,7 @@ export interface CreatePipelineOptions {
   run?: PipelineRun;
   /**
    * Pause at "awaiting-review" once the mesh and its rig check are in, until
-   * approveMesh() or rerollMesh(). That's 6 credits; everything after is 30
+   * approveMesh() or rerollMesh(). That's 11 credits; everything after is 30
    * more — the gate lets the visitor kill a broken mesh before paying for it.
    * Default off: Node runners (pregen, spike) loop on "running" and must
    * never deadlock on a question no one is there to answer. Ungated, a mesh

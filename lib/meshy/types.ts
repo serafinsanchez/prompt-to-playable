@@ -83,16 +83,16 @@ export type AnimationClip = (typeof ANIMATION_CLIPS)[number];
 
 /**
  * mesh → check → texture → rig → animate. The order puts the 1-credit rig
- * check before texturing, so a mesh that can't be rigged costs 6 credits to
- * discover instead of 16. The five clips are ONE animate task (`action_ids`).
+ * check before texturing, so a mesh that can't be rigged costs 11 credits to
+ * discover instead of 21. The five clips are ONE animate task (`action_ids`).
  */
 export const PIPELINE_STAGES = ["mesh", "check", "texture", "rig", "animate"] as const;
 
 export type StageId = (typeof PIPELINE_STAGES)[number];
 
-/** Published credit price per stage — 36 total. */
+/** Published credit price per stage — 41 total. */
 export const STAGE_CREDITS: Record<StageId, number> = {
-  mesh: 5,
+  mesh: 10,
   check: 1,
   texture: 10,
   rig: 5,

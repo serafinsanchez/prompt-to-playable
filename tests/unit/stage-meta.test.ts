@@ -9,6 +9,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createEmptyRun } from "../../lib/meshy/pipeline";
+import { STAGE_CREDITS } from "../../lib/meshy/types";
 import type { PipelineRun, RigCheck, StageId, StageState } from "../../lib/meshy/types";
 import {
   backpressure,
@@ -62,7 +63,7 @@ function runWith(
       status: "succeeded",
       taskId: `${stage}-000${String(index + 1)}`,
       progress: 100,
-      creditCost: 5,
+      creditCost: STAGE_CREDITS[stage],
       startedAt: 0,
       completedAt: 1000,
     });
@@ -229,7 +230,7 @@ describe("failureCopy for a poll halt (the task may still be alive at Meshy)", (
     // No task exists, so "may still be running" would be false too.
     expect(copy?.refundLine).toBe("Meshy never started this task. Nothing was charged.");
     expect(copy?.explainer).toBeNull(); // the prompt was never the problem
-    expect(copy?.retryLabel).toBe("Retry mesh — 5 credits.");
+    expect(copy?.retryLabel).toBe("Retry mesh — 10 credits.");
   });
 });
 
@@ -262,7 +263,7 @@ describe("failureCopy (US-06: honest retry economics + contextual explainers)", 
   it("mesh failure: points at the prompt; nothing upstream to keep", () => {
     const copy = copyFor([], "mesh", { error: "too complex", creditCost: 0 });
     expect(copy?.explainer).toMatch(/prompt is the only input/);
-    expect(copy?.retryLabel).toBe("Retry mesh — 5 credits.");
+    expect(copy?.retryLabel).toBe("Retry mesh — 10 credits.");
     expect(copy?.keptLine).toBeNull();
   });
 
@@ -299,7 +300,7 @@ describe("failureCopy (US-06: honest retry economics + contextual explainers)", 
       taskId: null,
     });
     expect(copy?.keptLine).toBeNull();
-    expect(copy?.retryLabel).toBe("Rebuild from the mesh — 36 credits.");
+    expect(copy?.retryLabel).toBe("Rebuild from the mesh — 41 credits.");
     expect(copy?.explainer).toMatch(/3 days/);
   });
 
@@ -319,9 +320,9 @@ describe("failureCopy (US-06: honest retry economics + contextual explainers)", 
       rigCheck: BLOB,
     });
     expect(copy).toEqual({
-      refundLine: "The check did its job. Mesh and check cost 6 credits.",
+      refundLine: "The check did its job. Mesh and check cost 11 credits.",
       explainer: null,
-      retryLabel: "Retry mesh + check — 6 credits.",
+      retryLabel: "Retry mesh + check — 11 credits.",
       keptLine: null,
     });
   });

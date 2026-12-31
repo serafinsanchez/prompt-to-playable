@@ -2,7 +2,7 @@
  * Pipeline runner — drives ONE character through the shared five-stage state
  * machine (`lib/meshy/pipeline.ts`): mesh → check → texture → rig → animate.
  * The app's mesh gate stays off here: nobody is watching to answer it, so a
- * mesh that can't be rigged fails the run at `check`, 6 credits in. This is the teaching artifact for integrating Meshy from Node:
+ * mesh that can't be rigged fails the run at `check`, 11 credits in. This is the teaching artifact for integrating Meshy from Node:
  * the exact code the browser app runs, driven on a plain interval with the
  * direct transport instead of the proxy.
  *
@@ -11,9 +11,9 @@
  * - RESUMABILITY: every snapshot is persisted via `saveRun` after every tick.
  *   Task ids are the resume currency — a crashed run restarts from its stored
  *   `PipelineRun` and keeps polling the same tasks instead of re-spending
- *   credits (a full character costs 36).
+ *   credits (a full character costs 41).
  * - DOWNLOAD IMMEDIATELY: Meshy's signed asset URLs expire after 3 days. The
- *   moment a stage the gallery needs (rig, animate) reports SUCCEEDED,
+ *   moment the stage the gallery needs (animate) reports SUCCEEDED,
  *   its GLB is fetched — never stored as a URL.
  *
  * Everything with a side effect (clock, sleep, fetch, state file, logging) is
@@ -31,8 +31,13 @@ import type { MeshyClient } from "../../lib/meshy/client";
 import { PIPELINE_STAGES, type PipelineRun, type StageId } from "../../lib/meshy/types";
 import type { GalleryPrompt } from "./prompts";
 
-/** The stages whose GLBs the gallery ships (mesh and texture are intermediates; check makes no file). */
-export const GALLERY_GLB_STAGES = ["rig", "animate"] as const satisfies readonly StageId[];
+/**
+ * The stage whose GLB the gallery ships. The animate file holds the whole
+ * character: mesh, textures, skeleton, clips. The rig file is left alone on
+ * purpose, because its skeleton sits under an unrotated root while animate's is
+ * turned 90 degrees, so clips from one lay the other flat on its back.
+ */
+export const GALLERY_GLB_STAGES = ["animate"] as const satisfies readonly StageId[];
 
 export interface RunnerDeps {
   client: MeshyClient;
@@ -50,13 +55,12 @@ export interface RunnerDeps {
 
 export interface RawCharacter {
   run: PipelineRun;
-  rig: Uint8Array;
-  /** One GLB holding all five clips, in ANIMATION_CLIPS order. */
-  clips: Uint8Array;
+  /** The animate GLB: the textured, rigged mesh plus five clips in ANIMATION_CLIPS order. */
+  character: Uint8Array;
 }
 
 /**
- * Run (or resume) one character to completion and return its raw GLBs.
+ * Run (or resume) one character to completion and return its raw GLB.
  * Throws on stage failure with the reason verbatim — failed tasks auto-refund,
  * and upstream task ids stay persisted for the next attempt.
  */
@@ -132,8 +136,7 @@ export async function generateCharacter(
 
   return {
     run,
-    rig: takeDownload(downloads, "rig", spec.slug),
-    clips: takeDownload(downloads, "animate", spec.slug),
+    character: takeDownload(downloads, "animate", spec.slug),
   };
 }
 

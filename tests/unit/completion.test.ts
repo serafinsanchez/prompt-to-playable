@@ -53,7 +53,7 @@ function succeededRun(overrides: Partial<PipelineRun> = {}): PipelineRun {
     stages,
     startedAt: START,
     completedAt: START + SIX_MINUTES,
-    creditsSpent: 36,
+    creditsSpent: 41,
     waitingForQueue: false,
     rateLimitBackoffMs: null,
     nextPollAt: null,
@@ -171,7 +171,7 @@ describe("runAssetsExpired", () => {
 
 describe("completionReceipt", () => {
   it("reads credits and rounded minutes — numbers are copy", () => {
-    expect(completionReceipt(succeededRun())).toBe("36 credits. 6 minutes. Yours.");
+    expect(completionReceipt(succeededRun())).toBe("41 credits. 6 minutes. Yours.");
   });
 
   it("uses seconds under a minute and singular forms", () => {
@@ -181,6 +181,6 @@ describe("completionReceipt", () => {
 
   it("singular minute at exactly one minute", () => {
     const run = succeededRun({ completedAt: START + 60_000 });
-    expect(completionReceipt(run)).toBe("36 credits. 1 minute. Yours.");
+    expect(completionReceipt(run)).toBe("41 credits. 1 minute. Yours.");
   });
 });

@@ -2,7 +2,7 @@
 
 > Three phases inside the 3-day assignment window (PRD §6: hard deadline). Each phase is shippable on its own: P0 proves the risky part works, P1 is the product, P2 is the submission.
 >
-> **Since then (2026-12-31):** the criteria below are the original ones, written for Meshy API v1. The live pipeline now runs on API v2: mesh → rig check → texture → rig → one five-clip animation task, 36 credits instead of 55. See the [trade-off log](../ARCHITECTURE.md#6-trade-off-log). The first live v2 run is TASK-13 in the [backlog](backlog.md#inbox).
+> **Since then (2026-12-31):** the criteria below are the original ones, written for Meshy API v1. The live pipeline now runs on API v2: mesh → rig check → texture → rig → one five-clip animation task, 41 credits instead of 55. See the [trade-off log](../ARCHITECTURE.md#6-trade-off-log). The first live v2 run is TASK-13 in the [backlog](backlog.md#inbox).
 
 ## P0: Prove the pipeline, stand the stage — the risky bets resolve before any product UI exists.
 

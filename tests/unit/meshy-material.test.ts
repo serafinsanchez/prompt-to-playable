@@ -1,7 +1,7 @@
 /**
  * Meshy rig GLBs are dressed for a web viewer: they glow their own basecolor
- * and double their highlights, which blows out under stage lights. The
- * gallery's v1 rigs also lack a metallic-roughness map, leaving glTF defaults
+ * and double their highlights, which blows out under stage lights. A
+ * rig made without PBR maps also lacks metallic-roughness, leaving glTF defaults
  * (metalness 1, roughness 1). normalizeMeshyMaterials() undoes all of it at
  * load, and defers to the map on a rig that has one.
  */
@@ -108,7 +108,7 @@ describe("lightMappedMetals", () => {
     const undo = lightMappedMetals(root, environment);
     expect(steel.envMap).toBe(environment);
     expect(steel.envMapIntensity).toBe(MAPPED_ENVIRONMENT_INTENSITY);
-    // The gallery's v1 rigs keep the scene's own, dimmer level.
+    // Unmapped rigs keep the scene's own, dimmer level.
     expect((unmapped.material as THREE.MeshStandardMaterial).envMap).toBeNull();
 
     undo();

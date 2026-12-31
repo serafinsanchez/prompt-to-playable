@@ -34,9 +34,9 @@ export const MOVEMENT_KEY_CODES = new Set(
 /**
  * Ground speeds (m/s) ecctrl holds, picked for what the clips can cover
  * without skating. Measured across the gallery, the walk loop covers about
- * 0.7 m/s and the run loop 3.8 to 4.3. Walking at 1.6 is a brisk one-second
- * stride with a third of the run mixed in; sprinting at 4.0 is the run clip
- * within a few percent of its own speed.
+ * 0.7 m/s and the run loop 4.2 to 4.7. Walking at 1.6 is a brisk one-second
+ * stride with a third of the run mixed in; sprinting at 4.0 plays the
+ * run clip at 85 to 95% of its own speed.
  */
 export const WALK_FULL_SPEED = 1.6;
 /** Sprint multiplier — ecctrl's `sprintMult`; run cruise = walk × this. */

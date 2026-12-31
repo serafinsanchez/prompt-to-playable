@@ -1,226 +1,194 @@
 [
   {
     "slug": "knight",
-    "prompt": "low-poly knight in full plate armor, standing upright, arms at sides, facing forward",
-    "glbPath": "/gallery/knight/rig.8432deee.glb",
+    "prompt": "knight in fitted full plate armor and a closed helmet, empty hands, standing upright, facing forward",
+    "glbPath": "/gallery/knight/rig.e11f799e.glb",
     "clipPaths": {
-      "idle": "/gallery/knight/idle.48b88150.glb",
-      "walk": "/gallery/knight/walk.c0747f1e.glb",
-      "run": "/gallery/knight/run.1b59fe82.glb",
-      "jump": "/gallery/knight/jump.cc6d127e.glb",
-      "emote": "/gallery/knight/emote.a82d43a6.glb"
+      "idle": "/gallery/knight/idle.af49a313.glb",
+      "walk": "/gallery/knight/walk.b0ead116.glb",
+      "run": "/gallery/knight/run.36a28ad5.glb",
+      "jump": "/gallery/knight/jump.597496f8.glb",
+      "emote": "/gallery/knight/emote.6f76a32e.glb"
     },
-    "creditTotal": 55,
-    "generationSeconds": 431,
+    "creditTotal": 41,
+    "generationSeconds": 176,
     "stageCredits": {
-      "preview": 20,
-      "refine": 10,
-      "remesh": 5,
+      "mesh": 10,
+      "check": 1,
+      "texture": 10,
       "rig": 5,
-      "animate:idle": 3,
-      "animate:walk": 3,
-      "animate:run": 3,
-      "animate:jump": 3,
-      "animate:emote": 3
+      "animate": 15
     },
-    "polyCount": 29015,
-    "gameReadyPath": "/gallery/knight/character.13b55252.glb",
-    "gameReadySizeBytes": 3167120
+    "polyCount": 14550,
+    "gameReadyPath": "/gallery/knight/character.8e74e096.glb",
+    "gameReadySizeBytes": 4373028
   },
   {
     "slug": "robot-butler",
-    "prompt": "brass steampunk robot butler with articulated arms, standing upright, arms at sides, facing forward",
-    "glbPath": "/gallery/robot-butler/rig.1bdadaa2.glb",
+    "prompt": "brass steampunk robot butler with articulated arms, empty hands, standing upright, facing forward",
+    "glbPath": "/gallery/robot-butler/rig.c50542c6.glb",
     "clipPaths": {
-      "idle": "/gallery/robot-butler/idle.3c8f3ff8.glb",
-      "walk": "/gallery/robot-butler/walk.4864e008.glb",
-      "run": "/gallery/robot-butler/run.f5b35353.glb",
-      "jump": "/gallery/robot-butler/jump.276aa065.glb",
-      "emote": "/gallery/robot-butler/emote.f84b26ed.glb"
+      "idle": "/gallery/robot-butler/idle.294f2ecc.glb",
+      "walk": "/gallery/robot-butler/walk.21bf287e.glb",
+      "run": "/gallery/robot-butler/run.25eac6f8.glb",
+      "jump": "/gallery/robot-butler/jump.375b1323.glb",
+      "emote": "/gallery/robot-butler/emote.0e3c2518.glb"
     },
-    "creditTotal": 55,
-    "generationSeconds": 487,
+    "creditTotal": 41,
+    "generationSeconds": 324,
     "stageCredits": {
-      "preview": 20,
-      "refine": 10,
-      "remesh": 5,
+      "mesh": 10,
+      "check": 1,
+      "texture": 10,
       "rig": 5,
-      "animate:idle": 3,
-      "animate:walk": 3,
-      "animate:run": 3,
-      "animate:jump": 3,
-      "animate:emote": 3
+      "animate": 15
     },
-    "polyCount": 58814,
-    "gameReadyPath": "/gallery/robot-butler/character.53cc0eda.glb",
-    "gameReadySizeBytes": 3307168
+    "polyCount": 14360,
+    "gameReadyPath": "/gallery/robot-butler/character.dc9e10f4.glb",
+    "gameReadySizeBytes": 3965720
   },
   {
     "slug": "goblin-scout",
-    "prompt": "forest goblin scout in fitted leather armor and trousers, standing upright, arms at sides, facing forward",
-    "glbPath": "/gallery/goblin-scout/rig.f4e1834c.glb",
+    "prompt": "forest goblin scout in fitted leather armor and trousers, empty hands, standing upright, facing forward",
+    "glbPath": "/gallery/goblin-scout/rig.8edfb28e.glb",
     "clipPaths": {
-      "idle": "/gallery/goblin-scout/idle.ce259443.glb",
-      "walk": "/gallery/goblin-scout/walk.eaf2f2b2.glb",
-      "run": "/gallery/goblin-scout/run.ca988cf8.glb",
-      "jump": "/gallery/goblin-scout/jump.7dc8c128.glb",
-      "emote": "/gallery/goblin-scout/emote.f590fd73.glb"
+      "idle": "/gallery/goblin-scout/idle.741e51fe.glb",
+      "walk": "/gallery/goblin-scout/walk.0fae3d77.glb",
+      "run": "/gallery/goblin-scout/run.71b2a3c4.glb",
+      "jump": "/gallery/goblin-scout/jump.6ba02d54.glb",
+      "emote": "/gallery/goblin-scout/emote.484b6a7b.glb"
     },
-    "creditTotal": 55,
-    "generationSeconds": 516,
+    "creditTotal": 41,
+    "generationSeconds": 158,
     "stageCredits": {
-      "preview": 20,
-      "refine": 10,
-      "remesh": 5,
+      "mesh": 10,
+      "check": 1,
+      "texture": 10,
       "rig": 5,
-      "animate:idle": 3,
-      "animate:walk": 3,
-      "animate:run": 3,
-      "animate:jump": 3,
-      "animate:emote": 3
+      "animate": 15
     },
-    "polyCount": 55494,
-    "gameReadyPath": "/gallery/goblin-scout/character.6440fa01.glb",
-    "gameReadySizeBytes": 3073084
+    "polyCount": 15262,
+    "gameReadyPath": "/gallery/goblin-scout/character.26c565cf.glb",
+    "gameReadySizeBytes": 2626492
   },
   {
     "slug": "astronaut",
-    "prompt": "astronaut explorer in an orange spacesuit with backpack, standing upright, arms at sides, facing forward",
-    "glbPath": "/gallery/astronaut/rig.ee4e2e55.glb",
+    "prompt": "astronaut explorer in an orange spacesuit with backpack, empty hands, standing upright, facing forward",
+    "glbPath": "/gallery/astronaut/rig.27c68670.glb",
     "clipPaths": {
-      "idle": "/gallery/astronaut/idle.271d5a79.glb",
-      "walk": "/gallery/astronaut/walk.d5e44a74.glb",
-      "run": "/gallery/astronaut/run.6e1005c5.glb",
-      "jump": "/gallery/astronaut/jump.dd7f4323.glb",
-      "emote": "/gallery/astronaut/emote.ec4622c9.glb"
+      "idle": "/gallery/astronaut/idle.d875020b.glb",
+      "walk": "/gallery/astronaut/walk.d0de8534.glb",
+      "run": "/gallery/astronaut/run.cd38a049.glb",
+      "jump": "/gallery/astronaut/jump.b62ad7d6.glb",
+      "emote": "/gallery/astronaut/emote.32e8adba.glb"
     },
-    "creditTotal": 55,
-    "generationSeconds": 555,
+    "creditTotal": 41,
+    "generationSeconds": 163,
     "stageCredits": {
-      "preview": 20,
-      "refine": 10,
-      "remesh": 5,
+      "mesh": 10,
+      "check": 1,
+      "texture": 10,
       "rig": 5,
-      "animate:idle": 3,
-      "animate:walk": 3,
-      "animate:run": 3,
-      "animate:jump": 3,
-      "animate:emote": 3
+      "animate": 15
     },
-    "polyCount": 56800,
-    "gameReadyPath": "/gallery/astronaut/character.60c73742.glb",
-    "gameReadySizeBytes": 3018632
+    "polyCount": 15709,
+    "gameReadyPath": "/gallery/astronaut/character.fdedd528.glb",
+    "gameReadySizeBytes": 2535480
   },
   {
     "slug": "shield-maiden",
-    "prompt": "viking shield-maiden in chainmail shirt and trousers, standing upright, arms at sides, facing forward",
-    "glbPath": "/gallery/shield-maiden/rig.68dba6b3.glb",
+    "prompt": "viking shield-maiden in chainmail shirt and trousers, empty hands, standing upright, facing forward",
+    "glbPath": "/gallery/shield-maiden/rig.e6e1ccd1.glb",
     "clipPaths": {
-      "idle": "/gallery/shield-maiden/idle.246cb892.glb",
-      "walk": "/gallery/shield-maiden/walk.c5f39720.glb",
-      "run": "/gallery/shield-maiden/run.81a2bf0c.glb",
-      "jump": "/gallery/shield-maiden/jump.8ef93b51.glb",
-      "emote": "/gallery/shield-maiden/emote.c50069d2.glb"
+      "idle": "/gallery/shield-maiden/idle.02b296d6.glb",
+      "walk": "/gallery/shield-maiden/walk.2e27c0ad.glb",
+      "run": "/gallery/shield-maiden/run.b46841cf.glb",
+      "jump": "/gallery/shield-maiden/jump.cfb3fed6.glb",
+      "emote": "/gallery/shield-maiden/emote.529789d9.glb"
     },
-    "creditTotal": 55,
-    "generationSeconds": 527,
+    "creditTotal": 41,
+    "generationSeconds": 159,
     "stageCredits": {
-      "preview": 20,
-      "refine": 10,
-      "remesh": 5,
+      "mesh": 10,
+      "check": 1,
+      "texture": 10,
       "rig": 5,
-      "animate:idle": 3,
-      "animate:walk": 3,
-      "animate:run": 3,
-      "animate:jump": 3,
-      "animate:emote": 3
+      "animate": 15
     },
-    "polyCount": 56383,
-    "gameReadyPath": "/gallery/shield-maiden/character.585e8cf5.glb",
-    "gameReadySizeBytes": 3487388
+    "polyCount": 15020,
+    "gameReadyPath": "/gallery/shield-maiden/character.7cbda196.glb",
+    "gameReadySizeBytes": 3702792
   },
   {
     "slug": "street-samurai",
-    "prompt": "cyberpunk street samurai in a fitted neon jacket and cargo pants, standing upright, arms at sides, facing forward",
-    "glbPath": "/gallery/street-samurai/rig.71c36c60.glb",
+    "prompt": "cyberpunk street samurai in a fitted neon jacket and cargo pants, empty hands, standing upright, facing forward",
+    "glbPath": "/gallery/street-samurai/rig.ae585407.glb",
     "clipPaths": {
-      "idle": "/gallery/street-samurai/idle.a415a70a.glb",
-      "walk": "/gallery/street-samurai/walk.bec8c284.glb",
-      "run": "/gallery/street-samurai/run.edc7fa68.glb",
-      "jump": "/gallery/street-samurai/jump.e00f4363.glb",
-      "emote": "/gallery/street-samurai/emote.f4d40671.glb"
+      "idle": "/gallery/street-samurai/idle.a0f823b9.glb",
+      "walk": "/gallery/street-samurai/walk.de129ada.glb",
+      "run": "/gallery/street-samurai/run.acf52ea9.glb",
+      "jump": "/gallery/street-samurai/jump.93d18599.glb",
+      "emote": "/gallery/street-samurai/emote.0ff57306.glb"
     },
-    "creditTotal": 55,
-    "generationSeconds": 515,
+    "creditTotal": 41,
+    "generationSeconds": 155,
     "stageCredits": {
-      "preview": 20,
-      "refine": 10,
-      "remesh": 5,
+      "mesh": 10,
+      "check": 1,
+      "texture": 10,
       "rig": 5,
-      "animate:idle": 3,
-      "animate:walk": 3,
-      "animate:run": 3,
-      "animate:jump": 3,
-      "animate:emote": 3
+      "animate": 15
     },
-    "polyCount": 56796,
-    "gameReadyPath": "/gallery/street-samurai/character.6d67dd34.glb",
-    "gameReadySizeBytes": 3088596
+    "polyCount": 15095,
+    "gameReadyPath": "/gallery/street-samurai/character.a73ebb79.glb",
+    "gameReadySizeBytes": 2383300
   },
   {
     "slug": "clockwork-puppet",
-    "prompt": "wooden clockwork puppet adventurer with jointed limbs, standing upright, arms at sides, facing forward",
-    "glbPath": "/gallery/clockwork-puppet/rig.817abf81.glb",
+    "prompt": "wooden clockwork puppet adventurer with jointed limbs, empty hands, standing upright, facing forward",
+    "glbPath": "/gallery/clockwork-puppet/rig.03344b16.glb",
     "clipPaths": {
-      "idle": "/gallery/clockwork-puppet/idle.136a009f.glb",
-      "walk": "/gallery/clockwork-puppet/walk.e9c88a09.glb",
-      "run": "/gallery/clockwork-puppet/run.ba2de42d.glb",
-      "jump": "/gallery/clockwork-puppet/jump.abf5b94d.glb",
-      "emote": "/gallery/clockwork-puppet/emote.0740ca24.glb"
+      "idle": "/gallery/clockwork-puppet/idle.2f1cc576.glb",
+      "walk": "/gallery/clockwork-puppet/walk.5f280bf6.glb",
+      "run": "/gallery/clockwork-puppet/run.cb26bfe4.glb",
+      "jump": "/gallery/clockwork-puppet/jump.4634f379.glb",
+      "emote": "/gallery/clockwork-puppet/emote.b058494d.glb"
     },
-    "creditTotal": 55,
-    "generationSeconds": 538,
+    "creditTotal": 41,
+    "generationSeconds": 180,
     "stageCredits": {
-      "preview": 20,
-      "refine": 10,
-      "remesh": 5,
+      "mesh": 10,
+      "check": 1,
+      "texture": 10,
       "rig": 5,
-      "animate:idle": 3,
-      "animate:walk": 3,
-      "animate:run": 3,
-      "animate:jump": 3,
-      "animate:emote": 3
+      "animate": 15
     },
-    "polyCount": 55805,
-    "gameReadyPath": "/gallery/clockwork-puppet/character.bee10ea0.glb",
-    "gameReadySizeBytes": 3334236
+    "polyCount": 14543,
+    "gameReadyPath": "/gallery/clockwork-puppet/character.ac181483.glb",
+    "gameReadySizeBytes": 4011484
   },
   {
     "slug": "desert-ranger",
-    "prompt": "desert ranger in a fitted tunic and trousers with goggles, standing upright, arms at sides, facing forward",
-    "glbPath": "/gallery/desert-ranger/rig.4092e7e8.glb",
+    "prompt": "desert ranger in a fitted tunic and trousers with goggles, empty hands, standing upright, facing forward",
+    "glbPath": "/gallery/desert-ranger/rig.907b3de7.glb",
     "clipPaths": {
-      "idle": "/gallery/desert-ranger/idle.90df29e2.glb",
-      "walk": "/gallery/desert-ranger/walk.8c6e16b0.glb",
-      "run": "/gallery/desert-ranger/run.75551c62.glb",
-      "jump": "/gallery/desert-ranger/jump.742c8e28.glb",
-      "emote": "/gallery/desert-ranger/emote.5c717672.glb"
+      "idle": "/gallery/desert-ranger/idle.9f71c5a6.glb",
+      "walk": "/gallery/desert-ranger/walk.1d6d11b6.glb",
+      "run": "/gallery/desert-ranger/run.ac865899.glb",
+      "jump": "/gallery/desert-ranger/jump.c1446200.glb",
+      "emote": "/gallery/desert-ranger/emote.5c5203e4.glb"
     },
-    "creditTotal": 55,
-    "generationSeconds": 471,
+    "creditTotal": 41,
+    "generationSeconds": 174,
     "stageCredits": {
-      "preview": 20,
-      "refine": 10,
-      "remesh": 5,
+      "mesh": 10,
+      "check": 1,
+      "texture": 10,
       "rig": 5,
-      "animate:idle": 3,
-      "animate:walk": 3,
-      "animate:run": 3,
-      "animate:jump": 3,
-      "animate:emote": 3
+      "animate": 15
     },
-    "polyCount": 53720,
-    "gameReadyPath": "/gallery/desert-ranger/character.891b1e5a.glb",
-    "gameReadySizeBytes": 2671796
+    "polyCount": 15108,
+    "gameReadyPath": "/gallery/desert-ranger/character.88710d2e.glb",
+    "gameReadySizeBytes": 3203872
   }
 ]

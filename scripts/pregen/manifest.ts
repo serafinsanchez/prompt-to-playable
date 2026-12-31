@@ -24,9 +24,9 @@ import {
 // ---------------------------------------------------------------------------
 
 /**
- * The stages a v1 run was billed for. The first eight characters were made
- * this way, and a receipt records what was actually bought, so their entries
- * keep these keys forever instead of being restated in today's stages.
+ * The stages a v1 run was billed for. No committed character has these any
+ * more, but a receipt records what was actually bought, so an older manifest
+ * keeps these keys instead of being restated in today's stages.
  */
 export const LEGACY_V1_STAGES = [
   "preview",

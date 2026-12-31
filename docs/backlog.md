@@ -42,13 +42,14 @@ _Untriaged items land here first._
 _P0 items triaged 2026-08-03 → `docs/backlog/phase-0-foundation.md` #1–#4. P1 items triaged 2026-08-03 → `docs/backlog/phase-1-the-demo.md` #1–#8. P2 items triaged 2026-08-03 → `docs/backlog/phase-2-ship.md` #1–#5 (originals in `docs/backlog/inbox-archive.md`)._
 
 ### [ ] TASK-13: Finish verifying the live pipeline on Meshy API v2
-**Description:** One character ran end to end on API v2 on 2026-12-31 from `scripts/spike/run-pipeline.ts` and plays in the app. These are the parts that run did not cover. v1 stops working on 2027-03-15.
+**Description:** The eight gallery characters were made on API v2 on 2026-12-31 from Node and play in the app. These are the parts those runs did not cover. v1 stops working on 2027-03-15.
 **Acceptance criteria:**
 - [x] One prompt goes mesh → check → texture → rig → animate, and the character plays with all five clips on the right keys
-- [x] Reported `consumed_credits` match `STAGE_CREDITS` (36 total)
-- [x] End-to-end time is recorded (about 4.7 minutes, one run)
+- [x] Reported `consumed_credits` match `STAGE_CREDITS` (41 total)
+- [x] End-to-end time is recorded (2.6 to 5.4 minutes, eight runs)
 - [x] Test-mode key retried on v2: Meshy retired it on 2026-09-16, so every reference is gone
-- [ ] One run started from the deployed app with a visitor key, at the 2k texture setting
+- [x] Texture at the 2k setting looks right in the scene
+- [ ] One run started from the deployed app with a visitor key
 - [ ] A mesh the rig check turns down is seen at the gate with usable copy
 **Priority:** P1
-**Notes:** Costs about 36 credits per character. The eight gallery characters are still v1 generations. Regenerating them on v2 (8 × 36 = 288 credits) is a separate decision, not part of this task.
+**Notes:** Costs 41 credits. The rig check did turn down one mesh during the gallery run ("The character faces away from the camera. Generate it facing the front."), but Node has no gate, so nobody has seen that verdict in the live UI yet.
