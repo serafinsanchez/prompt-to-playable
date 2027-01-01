@@ -13,5 +13,6 @@
 - Next.js App Router + React Three Fiber + Tailwind v4 on Vercel; no database, no auth — the only persistence is Meshy task ids in `localStorage` and the visitor's API key in `sessionStorage`.
 - Meshy API is CORS-blocked from browsers by design: all calls go through the `app/api/meshy/[...path]` passthrough proxy (path-allowlisted, key header rewritten, nothing stored). Every Meshy call is API v2 (`openapi/v2/*`). Behavior reference: https://docs.meshy.ai; `llms-full.txt` is Meshy's own v2 docs dump, fetched 2026-12-31 from https://docs.meshy.ai/api/v2/llms-full.txt; the site wins if they differ.
 - `.gitignore` ignores `docs/`, although the existing files there are tracked. Edits to tracked docs commit normally; a new spec, plan or media file needs `git add -f` or it is silently left out.
+- After changing `lib/skin/`, rerun `npm run pregen:skin`, then `npm run pregen:gameready`, then `npx tsx scripts/pregen/check-gallery.mts`. The browser picks up the new code by itself, but the committed gallery GLBs and their downloads stay as the old repair left them. All three are offline and spend no credits.
 
 <!-- Add only durable, high-signal facts (not one-off debugging). Exclude secrets. -->
