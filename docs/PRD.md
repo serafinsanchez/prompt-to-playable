@@ -34,9 +34,9 @@ Ordered by load-bearing weight — most-noticed first.
 
 1. **Play instantly.** Open the site, pick a character from the pre-generated gallery, and control it in a small third-person scene (walk/run/jump/emote) — no API key, no install, payoff in ~10 seconds.
 2. **Generate live.** Enter a Meshy API key and a character prompt, then watch each pipeline stage complete in real time — mesh → rig check → textured → rigged → animated — with the mesh and textured previews enlargeable as they land. The run pauses after the rig check so the visitor can approve or re-roll the mesh before most of the credits are spent.
-3. **Play what you made.** The finished character drops straight into the same playable scene.
+3. **Play what you made.** The finished character drops straight into the same playable scene, where skin that overstretches is found and repaired.
 4. **See the API as you go.** Every stage shows the actual request that produced it (endpoint, params, credit cost), so the demo teaches the integration while it entertains.
-5. **Download the GLB.** Grab the final rigged, animated model — works in any engine.
+5. **Download the GLB.** Grab the final rigged, animated model, that works in any engine. Gallery files carry the repaired skin. A character you generate can be saved as Meshy rigged it or repaired.
 6. **Browse the gallery with receipts.** Each pre-generated character shows its prompt, generation time, and total credit cost.
 
 All six are facets of one page, one scene, one pipeline — not separate features.
@@ -54,7 +54,7 @@ The most important section. Every "out" has a one-sentence reason. Out is the de
 - ❌ Non-humanoid characters (quadrupeds, vehicles, limbless monsters). *Meshy auto-rigging targets humanoids; off-path results would make the API look bad in our own demo — prompt guidance steers to bipeds.*
 - ❌ Gameplay depth — combat, enemies, objectives, scoring, physics puzzles. *The #1 scope magnet in the project; the scene is a character playground and the pipeline is the story. Position defended knowingly against "cool, but it's not a game" comments.*
 - ❌ Persistent user-generated gallery / share links. *Generated characters are session-local; publishing user content means moderation, storage, and legal surface.*
-- ❌ Scene/character editing (materials, retargeting, color pickers). *Meshy's output should stand on its own.*
+- ❌ Scene/character editing (materials, retargeting, color pickers). *Meshy's output should stand on its own. One exception: the skin check repairs weights that overstretch, and cuts a strand welded between two limbs.*
 - ❌ Mobile touch controls. *Target user is at a desk; the site is responsive for browsing, gameplay is desktop WASD.*
 - ❌ FBX/USDZ/other export formats. *GLB is the web-native answer and imports into engines anyway.*
 - ❌ Engine-specific content (Unity/Unreal/Godot import tutorials, FBX paths, plugins). *Web-first V1 per the primary-user decision; engines get at most a "the GLB works in your engine too" mention.*
@@ -115,6 +115,19 @@ The most important section. Every "out" has a one-sentence reason. Out is the de
 ## Revision log
 
 > Append-only record of deliberate PRD changes. Newest at the top. Each entry corresponds to one `/prd-revise` pass.
+
+### 2027-01-01 — The skin check
+
+**Triggered by:** the owner saw characters stretch when they walk, run and jump, and asked for a way to find and fix it in the app. Decision: [`ARCHITECTURE.md`](../ARCHITECTURE.md#6-trade-off-log), 2027-01-01.
+
+**Drift addressed:**
+- §4 rules out scene and character editing because "Meshy's output should stand on its own." Auto-rigged skin didn't. The line now has one exception, the skin repair. It changes how a character bends. It also removes a thin strand welded between two limbs, which is the one case where geometry goes.
+
+**Updates applied to PRD:**
+- §3.3 and §3.5: a finished character is repaired when it takes the stage, and can be saved repaired.
+- §4: the exception, in words.
+
+**Unchanged on purpose:** six capabilities, one page. The check is a panel under the gallery, not a viewer or an editor: it has no brushes and no sliders.
 
 ### 2026-12-31 — Meshy API v2 migration
 

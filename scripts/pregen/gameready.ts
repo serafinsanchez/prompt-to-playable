@@ -22,7 +22,9 @@ import sharp from "sharp";
 
 import { offAxisClips } from "../../lib/glb/gait";
 import { mergeCharacter, normalizeMaterials } from "../../lib/glb/merge";
+import { skinnedPrimitive } from "../../lib/glb/skin";
 import { ANIMATION_CLIPS, type AnimationClip } from "../../lib/meshy/types";
+import { ORIGINAL_JOINTS, ORIGINAL_WEIGHTS } from "../../lib/skin/original";
 import { GALLERY_URL_PREFIX, hashedGlbName, readManifest, writeManifest } from "./manifest";
 import { createGalleryIO, formatBytes } from "./optimize";
 
@@ -32,6 +34,13 @@ export const GAME_READY_MAX_BYTES = 8.5 * 1024 * 1024;
 
 function diskPath(urlPath: string): string {
   return join(GALLERY_DIR, ...urlPath.split("/").filter(Boolean).slice(1));
+}
+
+/** The download carries one skin, the repaired one. Meshy's own is only for the app to compare. */
+function dropOriginalSkin(rig: Document): void {
+  const { node, primitive } = skinnedPrimitive(rig);
+  primitive.setAttribute(ORIGINAL_JOINTS, null).setAttribute(ORIGINAL_WEIGHTS, null);
+  node.getMesh()!.setExtras({});
 }
 
 // Wrapped in main() rather than top-level await: package.json has no
@@ -50,6 +59,7 @@ async function main(): Promise<void> {
     // meshopt decoded on read; quantization is stored data — undo it or the
     // output requires KHR_mesh_quantization and stock loaders reject it.
     await rig.transform(dequantize());
+    dropOriginalSkin(rig);
 
     const clips = {} as Record<AnimationClip, Document>;
     for (const clip of ANIMATION_CLIPS) {

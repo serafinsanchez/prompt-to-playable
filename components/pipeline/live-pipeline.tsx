@@ -46,7 +46,8 @@ export function LivePipeline({
       aria-label="Live generation"
       data-testid="live-pipeline"
       // Docks left on desktop, bottom-sheet on small screens (DESIGN.md layout).
-      className="fixed inset-x-0 bottom-0 flex max-h-[60dvh] flex-col gap-4 overflow-y-auto rounded-t-lg border border-border bg-surface p-4 md:absolute md:inset-x-auto md:bottom-auto md:left-6 md:top-24 md:max-h-[calc(100dvh-8rem)] md:w-80 md:overflow-y-auto md:rounded-lg"
+      // From md to lg the control hint sits under it, so it ends higher there.
+      className="fixed inset-x-0 bottom-0 flex max-h-[60dvh] flex-col gap-4 overflow-y-auto rounded-t-lg border border-border bg-surface p-4 md:absolute md:inset-x-auto md:bottom-auto md:left-6 md:top-24 md:max-h-[calc(100dvh-8rem)] md:max-lg:max-h-[calc(100dvh-12rem)] md:w-80 md:overflow-y-auto md:rounded-lg"
     >
       <h2 className="font-mono text-xs uppercase tracking-caps text-muted">
         Generate your own

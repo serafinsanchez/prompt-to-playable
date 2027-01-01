@@ -4,9 +4,10 @@
  * US-05 completion state: the payoff receipt, "Play it", and the download
  * disclosure. Renders only for a succeeded run. Downloads are plain anchors
  * at the same-origin asset-proxy form of Meshy's signed URLs (assets.meshy.ai
- * is CORS-opaque; lib/meshy/assets.ts) — no client-side transform pass
- * (ARCHITECTURE §5). Past Meshy's ~3-day retention the whole block degrades
- * to honest copy instead of broken buttons.
+ * is CORS-opaque; lib/meshy/assets.ts), exactly as Meshy rigged them. The
+ * repaired version is saved from the skin check (components/scene/skin-check.tsx).
+ * Past Meshy's ~3-day retention the whole block degrades to honest copy
+ * instead of broken buttons.
  */
 
 import { useEffect, useId, useRef, useState } from "react";

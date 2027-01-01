@@ -14,6 +14,7 @@ import { STANDING, stepFooting } from "./footing";
 import { GROUNDED, stepAirState, timeToLand } from "./jump";
 import type { MotionMode } from "./locomotion";
 import { usePrefersReducedMotion } from "./use-prefers-reduced-motion";
+import { useSkinCheck } from "./use-skin-check";
 
 declare global {
   interface Window {
@@ -58,7 +59,8 @@ export function CharacterBody({
   /** Fires once, after the body has been simulated facing its start direction. */
   onFirstFrames: () => void;
 }) {
-  const { scene, bound, motion } = useBoundCharacter(source);
+  const { scene, bound, motion, skin } = useBoundCharacter(source);
+  useSkinCheck(skin, source.rig);
   /** Origin at the capsule's centre. */
   const center = useRef<THREE.Group>(null);
   /** Origin at the soles, so the arrival scale grows from the floor up. */
