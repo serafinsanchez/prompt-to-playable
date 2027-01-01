@@ -11,6 +11,9 @@
  * - walk and run travel along +Z, in the clip files and in the merged download
  *   (anything else plays as sideways foot slide);
  * - an API v2 character still has its metallic-roughness and normal maps;
+ * - no edge of the skin stretches past MAX_STRETCH in any clip, sampled at twice
+ *   the repair's own rate so it can't pass by landing between samples, and no
+ *   part comes away from everything it touches;
  * - clip durations, flagging the short run loop (~0.77s — strobe QA note).
  *
  * Run: npx tsx scripts/pregen/check-gallery.mts
@@ -27,9 +30,13 @@ import {
   travelYawDegrees,
 } from "../../lib/glb/gait";
 import { frameMismatch } from "../../lib/glb/merge";
+import { readClip, readRig, readSkin } from "../../lib/glb/skin";
 import { ANIMATION_CLIPS } from "../../lib/meshy/types";
+import { measureSkin } from "../../lib/skin/measure";
+import { SAMPLE_RATE, samplePoses, type SkinClip } from "../../lib/skin/poses";
 import { assertValidManifest } from "./manifest";
 import { createGalleryIO } from "./optimize";
+import { MAX_LOOSE, MAX_STRETCH, MAX_STRETCHED_EDGES } from "./repair-rig";
 
 /** Another gallery (say, a fresh one waiting for review) can be passed as the argument. */
 const GALLERY_DIR = resolve(process.argv[2] ?? join("public", "gallery"));
@@ -56,6 +63,7 @@ for (const entry of manifest) {
     .reduce((sum, prim) => sum + (prim.getIndices()?.getCount() ?? 0) / 3, 0);
 
   const clipReports: string[] = [];
+  const tracks: SkinClip[] = [];
   for (const clip of ANIMATION_CLIPS) {
     const doc = await io.read(diskPath(entry.clipPaths[clip]));
     const animations = doc.getRoot().listAnimations();
@@ -65,6 +73,7 @@ for (const entry of manifest) {
       continue;
     }
     const anim = animations[0];
+    tracks.push(readClip(rig, anim, clip));
     const targets = new Set(
       anim.listChannels().map((channel) => channel.getTargetNode()?.getName() ?? "?"),
     );
@@ -95,6 +104,18 @@ for (const entry of manifest) {
   console.log(
     `${entry.slug}: rig nodes=${String(rigNodes.size)} tris=${String(Math.round(triangles))} ` +
       `textures=${String(textures.length)} | ${clipReports.join(" | ")}`,
+  );
+  const sampled = samplePoses(readSkin(rig), readRig(rig), tracks, SAMPLE_RATE * 2);
+  const stretch = measureSkin(sampled.mesh, readRig(rig).bones.length, sampled.poses);
+  const stretched = stretch.worst > MAX_STRETCH || stretch.edges > MAX_STRETCHED_EDGES;
+  if (stretched) failures += 1;
+  const loose = stretch.loosest > MAX_LOOSE;
+  if (loose) failures += 1;
+  console.log(`${entry.slug}: loosest part strays ${(stretch.loosest * 100).toFixed(0)}% of its size${loose ? " TOO FAR" : ""}`);
+  console.log(
+    `${entry.slug}: ${String(stretch.edges)} stretched edges, worst ${(stretch.worst * 100).toFixed(1)} cm` +
+      (stretch.worst > 0 ? ` in ${sampled.clip[stretch.worstPose]}` : "") +
+      (stretched ? " TOO MUCH: run npm run pregen:skin" : ""),
   );
   if (textures.length === 0) {
     console.log(`${entry.slug}: WARNING — rig has no textures (optimization stripped them?)`);

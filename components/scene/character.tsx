@@ -15,6 +15,7 @@ import {
 } from "./clip-binding";
 import { lightMappedMetals, normalizeMeshyMaterials } from "./meshy-material";
 import { prepareClips, type PreparedClips } from "./prepare-clips";
+import { readSkinSource, type SkinSource } from "./skin-source";
 
 /**
  * Load a character's rig + clip GLBs and bind them through one mixer
@@ -27,18 +28,21 @@ export function useBoundCharacter(source: CharacterSource): {
   bound: BoundCharacter;
   /** What the clips' feet do, measured at load. Drives the locomotion blend. */
   motion: PreparedClips;
+  /** Its skin as Meshy made it, for the repair and the skin check. */
+  skin: SkinSource | null;
 } {
   const rig = useGLTF(source.rig);
   const urls = useMemo(() => clipUrls(source), [source]);
   const clipGltfs = useGLTF(urls);
 
-  const { bound, motion } = useMemo(() => {
+  const { bound, motion, skin } = useMemo(() => {
     const clips = clipsByName(source, clipGltfs);
     assertCompleteClips(clips);
     // Meshy rigs glow their own basecolor and default to full metal — undo both.
     normalizeMeshyMaterials(rig.scene);
+    const skin = readSkinSource(rig.scene, clips);
     const motion = prepareClips(rig.scene, clips);
-    return { bound: bindCharacterClips(rig.scene, motion.clips), motion };
+    return { skin, bound: bindCharacterClips(rig.scene, motion.clips), motion };
   }, [source, rig.scene, clipGltfs]);
 
   useEffect(
@@ -52,7 +56,7 @@ export function useBoundCharacter(source: CharacterSource): {
   const stage = useThree((state) => state.scene);
   useEffect(() => lightMappedMetals(rig.scene, stage.environment), [rig.scene, stage]);
 
-  return { scene: rig.scene, bound, motion };
+  return { scene: rig.scene, bound, motion, skin };
 }
 
 /**

@@ -2,7 +2,7 @@
   {
     "slug": "knight",
     "prompt": "knight in fitted full plate armor and a closed helmet, empty hands, standing upright, facing forward",
-    "glbPath": "/gallery/knight/rig.e11f799e.glb",
+    "glbPath": "/gallery/knight/rig.acce9b4a.glb",
     "clipPaths": {
       "idle": "/gallery/knight/idle.af49a313.glb",
       "walk": "/gallery/knight/walk.b0ead116.glb",
@@ -20,13 +20,13 @@
       "animate": 15
     },
     "polyCount": 14550,
-    "gameReadyPath": "/gallery/knight/character.8e74e096.glb",
+    "gameReadyPath": "/gallery/knight/character.ba01b498.glb",
     "gameReadySizeBytes": 4373028
   },
   {
     "slug": "robot-butler",
     "prompt": "brass steampunk robot butler with articulated arms, empty hands, standing upright, facing forward",
-    "glbPath": "/gallery/robot-butler/rig.c50542c6.glb",
+    "glbPath": "/gallery/robot-butler/rig.e1f53ca9.glb",
     "clipPaths": {
       "idle": "/gallery/robot-butler/idle.294f2ecc.glb",
       "walk": "/gallery/robot-butler/walk.21bf287e.glb",
@@ -44,13 +44,13 @@
       "animate": 15
     },
     "polyCount": 14360,
-    "gameReadyPath": "/gallery/robot-butler/character.dc9e10f4.glb",
+    "gameReadyPath": "/gallery/robot-butler/character.aa68f96a.glb",
     "gameReadySizeBytes": 3965720
   },
   {
     "slug": "goblin-scout",
     "prompt": "forest goblin scout in fitted leather armor and trousers, empty hands, standing upright, facing forward",
-    "glbPath": "/gallery/goblin-scout/rig.8edfb28e.glb",
+    "glbPath": "/gallery/goblin-scout/rig.3fda5286.glb",
     "clipPaths": {
       "idle": "/gallery/goblin-scout/idle.741e51fe.glb",
       "walk": "/gallery/goblin-scout/walk.0fae3d77.glb",
@@ -68,13 +68,13 @@
       "animate": 15
     },
     "polyCount": 15262,
-    "gameReadyPath": "/gallery/goblin-scout/character.26c565cf.glb",
+    "gameReadyPath": "/gallery/goblin-scout/character.f02132c5.glb",
     "gameReadySizeBytes": 2626492
   },
   {
     "slug": "astronaut",
     "prompt": "astronaut explorer in an orange spacesuit with backpack, empty hands, standing upright, facing forward",
-    "glbPath": "/gallery/astronaut/rig.27c68670.glb",
+    "glbPath": "/gallery/astronaut/rig.9287109f.glb",
     "clipPaths": {
       "idle": "/gallery/astronaut/idle.d875020b.glb",
       "walk": "/gallery/astronaut/walk.d0de8534.glb",
@@ -92,13 +92,13 @@
       "animate": 15
     },
     "polyCount": 15709,
-    "gameReadyPath": "/gallery/astronaut/character.fdedd528.glb",
+    "gameReadyPath": "/gallery/astronaut/character.d6ccd515.glb",
     "gameReadySizeBytes": 2535480
   },
   {
     "slug": "shield-maiden",
     "prompt": "viking shield-maiden in chainmail shirt and trousers, empty hands, standing upright, facing forward",
-    "glbPath": "/gallery/shield-maiden/rig.e6e1ccd1.glb",
+    "glbPath": "/gallery/shield-maiden/rig.90102440.glb",
     "clipPaths": {
       "idle": "/gallery/shield-maiden/idle.02b296d6.glb",
       "walk": "/gallery/shield-maiden/walk.2e27c0ad.glb",
@@ -116,13 +116,13 @@
       "animate": 15
     },
     "polyCount": 15020,
-    "gameReadyPath": "/gallery/shield-maiden/character.7cbda196.glb",
+    "gameReadyPath": "/gallery/shield-maiden/character.6005a6df.glb",
     "gameReadySizeBytes": 3702792
   },
   {
     "slug": "street-samurai",
     "prompt": "cyberpunk street samurai in a fitted neon jacket and cargo pants, empty hands, standing upright, facing forward",
-    "glbPath": "/gallery/street-samurai/rig.ae585407.glb",
+    "glbPath": "/gallery/street-samurai/rig.6aafc065.glb",
     "clipPaths": {
       "idle": "/gallery/street-samurai/idle.a0f823b9.glb",
       "walk": "/gallery/street-samurai/walk.de129ada.glb",
@@ -140,13 +140,13 @@
       "animate": 15
     },
     "polyCount": 15095,
-    "gameReadyPath": "/gallery/street-samurai/character.a73ebb79.glb",
+    "gameReadyPath": "/gallery/street-samurai/character.69bd85d2.glb",
     "gameReadySizeBytes": 2383300
   },
   {
     "slug": "clockwork-puppet",
     "prompt": "wooden clockwork puppet adventurer with jointed limbs, empty hands, standing upright, facing forward",
-    "glbPath": "/gallery/clockwork-puppet/rig.03344b16.glb",
+    "glbPath": "/gallery/clockwork-puppet/rig.5bdd4cc1.glb",
     "clipPaths": {
       "idle": "/gallery/clockwork-puppet/idle.2f1cc576.glb",
       "walk": "/gallery/clockwork-puppet/walk.5f280bf6.glb",
@@ -164,13 +164,13 @@
       "animate": 15
     },
     "polyCount": 14543,
-    "gameReadyPath": "/gallery/clockwork-puppet/character.ac181483.glb",
+    "gameReadyPath": "/gallery/clockwork-puppet/character.ee913aa0.glb",
     "gameReadySizeBytes": 4011484
   },
   {
     "slug": "desert-ranger",
     "prompt": "desert ranger in a fitted tunic and trousers with goggles, empty hands, standing upright, facing forward",
-    "glbPath": "/gallery/desert-ranger/rig.907b3de7.glb",
+    "glbPath": "/gallery/desert-ranger/rig.8f6ea608.glb",
     "clipPaths": {
       "idle": "/gallery/desert-ranger/idle.9f71c5a6.glb",
       "walk": "/gallery/desert-ranger/walk.1d6d11b6.glb",
@@ -188,7 +188,7 @@
       "animate": 15
     },
     "polyCount": 15108,
-    "gameReadyPath": "/gallery/desert-ranger/character.88710d2e.glb",
+    "gameReadyPath": "/gallery/desert-ranger/character.df925e6f.glb",
     "gameReadySizeBytes": 3203872
   }
 ]

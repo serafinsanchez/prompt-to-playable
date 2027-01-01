@@ -14,7 +14,7 @@ A browser demo that turns a text prompt into a playable game character via the M
 - **3D:** React Three Fiber + drei + three (character controller decision logged in `ARCHITECTURE.md`)
 - **Styling:** Tailwind v4 with `@theme inline` tokens in `app/globals.css`
 - **Components:** hand-rolled — the UI surface is small and bespoke; shadcn/ui only if a spec explicitly authorizes it
-- **State:** Zustand (single pipeline store; task ids mirrored to `localStorage`)
+- **State:** Zustand (one pipeline store, task ids mirrored to `localStorage`; one scene-only store for the skin check)
 - **Testing:** Vitest (state machine w/ fixture transports) + Playwright + `@axe-core/playwright`
 
 ### Commands
@@ -56,6 +56,7 @@ A browser demo that turns a text prompt into a playable game character via the M
 app/                  page, layout, globals.css (tokens)
 app/api/meshy/        [...path] passthrough proxy (allowlist + key header rewrite)
 lib/meshy/            typed client, pipeline state machine, polling — isomorphic
+lib/skin/             finds and repairs overstretched skin; plain arrays, runs in Node and in a worker
 components/pipeline/  stage rail, API panel, key entry
 components/scene/     R3F canvas, playground, character controller, clip binding
 scripts/pregen/       gallery generation + gltf-transform optimization → public/gallery/
@@ -74,6 +75,7 @@ One concept per file. Avoid large god-files; split when a file grows past ~250 l
 - The user's API key: React state + `sessionStorage` only; sent as `x-meshy-key`; never logged, never in URLs. Tests mock the proxy with a made-up key; Meshy retired its shared test-mode key on 2026-09-16, so any live call needs a real key and spends credits.
 - Poll tasks every 5s; treat `rate_limit_exceeded` (back off, honor `Retry-After`) and `pending_task_limit_reached` / `concurrent_task_limit_reached` (wait, keep polling) as different states with different copy.
 - Build everything from the animate GLB (rig and clips together). Its skeleton is turned 90° from the rig GLB's, so clips from one never go on the other.
+- Auto-rigged skin overstretches. Pregen repairs it (`lib/skin`), the browser repairs live characters in a worker, and `check-gallery.mts` measures it. Never claim a character doesn't stretch from sampled screenshots.
 - Download Meshy assets immediately on `SUCCEEDED` — signed URLs die after 3 days; never persist a Meshy URL as if permanent.
 - All pipeline/API/credit UI text is mono (`DESIGN.md`); numbers are copy ("41 credits. Five clips."). Never quote a run time nobody measured: eight v2 runs were timed on 2026-12-31 (seven took 2.6 to 3 minutes, one 5.4).
 

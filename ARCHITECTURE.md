@@ -4,7 +4,7 @@
 >
 > **Slim by design.** This is a 3-day, no-database, no-auth demo; the one architecturally load-bearing area is the Meshy pipeline orchestration (§3–§4). API behavior reference: https://docs.meshy.ai (API v2). `llms-full.txt` is Meshy's own v2 docs dump, fetched 2026-12-31 from https://docs.meshy.ai/api/v2/llms-full.txt; the site wins if they differ.
 
-**Last updated:** 2026-12-31
+**Last updated:** 2027-01-01
 **Status:** V1 scope frozen; Meshy integration moved to API v2
 
 **Verified live:** all eight gallery characters were generated on v2 on 2026-12-31 through this pipeline, at 41 credits each. (The knight went first, as a quad mesh, and was repaired by hand; see the Trade-off log.) Seven took 2.6 to 3 minutes from prompt to five clips; one waited on a slow animation task and took 5.4. The runs were driven from Node, not through the deployed app.
@@ -25,7 +25,7 @@ See `docs/PRD.md`. Browser demo for indie web-game devs: text prompt → Meshy p
 | Framework | Next.js App Router (latest stable), React 19 | Static-first; the app is one page + API proxy |
 | 3D | React Three Fiber + drei + three | Character controller is ecctrl on rapier |
 | Styling | Tailwind v4, `@theme inline` tokens in `app/globals.css` | Per kit conventions; DESIGN.md governs |
-| State | Zustand (pipeline store) | Single store; no server state |
+| State | Zustand: the pipeline store, and a scene-only store for the skin check | The second holds nothing about a run or the key; no server state |
 | Hosting / deploy | Vercel | Preview deploys per PR; prod = submission link |
 | Database | **None** | Task ids in `localStorage` are the only persistence |
 | Auth | **None** | BYO Meshy key, session-local (see §4) |
@@ -62,7 +62,9 @@ Conventions: no soft-delete, no audit, no multi-tenancy — nothing to apply the
 | `app/api/meshy/[...path]/` | Proxy: header rewrite, passthrough, error mapping | Same surface as Meshy REST (`openapi/v2/*` only) | `lib/meshy/` client (browser transport) |
 | `app/api/meshy-asset/` | GET-only asset passthrough: single-host allowlist (`assets.meshy.ai`), no key, redirects refused | `?url=` → streamed asset bytes | Browser loaders only — thumbnails, clip binding, downloads (via the `lib/meshy/assets.ts` rewrite applied at consumption boundaries; pipeline state keeps raw signed URLs so Node callers fetch directly) |
 | `components/pipeline/` | Stage rail UI, API-call panel, key entry | React components | `app/page.tsx` |
-| `components/scene/` | R3F canvas, playground, character controller, clip binding | `<Playground character={...}>` | `app/page.tsx` |
+| `lib/skin/` | Finding and repairing overstretched skin. Plain arrays: no three.js, no glTF, no DOM | `inspectSkin()`, `repairSkin()`, `measureSkin()`, and the names of the `_MESHY_*` attributes and `meshyTriangles` extra that gallery rigs carry (`original.ts`) | `scripts/pregen/`, the browser's skin worker |
+| `lib/glb/` | Reading and rewriting GLBs | `skin.ts`, `merge.ts` (gltf-transform), `patch-skin.ts` (no library, runs in the browser) | `scripts/pregen/`, the skin check's download |
+| `components/scene/` | R3F canvas, playground, character controller, clip binding, the skin check and its worker | `<Playground character={...}>`, `<SkinCheck download={...}>` | `app/page.tsx` |
 | `scripts/pregen/` | Gallery generation + gltf-transform optimization + manifest | `npm run pregen` | Build-time only |
 
 - **API style:** the proxy mirrors Meshy's REST exactly — no invented surface. `POST /api/meshy/openapi/v2/text-to-3d`, `GET /api/meshy/openapi/v2/tasks/{id}` etc. Rationale: the on-screen API panel shows *real Meshy paths*, and the proxy stays a 30-line passthrough instead of a bespoke API.
@@ -162,6 +164,16 @@ entry and `scripts/spike/README.md` for evidence.
 ## 6. Trade-off log
 
 Append-only. Newest at the top.
+
+### 2027-01-01 — Repair stretched skin ourselves, in the gallery build and in the browser
+- **Problem:** auto-rigging gives each vertex a share of the bones near it, which are not always the ones it hangs from. Shields, backpacks and a goblin's jaw bent with the arms, and skin webbed at armpits and thighs. All eight gallery characters had it: 93 to 375 overstretched edges each, worst 16.3 cm.
+- **Chose:** `lib/skin`, plain-array code with no three.js or glTF in it. It plays the character's own clips, finds edges that grow past a limit, and changes the weights behind them. One thing it removes outright: a thin strand welded between two limbs, which no weights can save (one in the gallery, 14 triangles of the puppet's). Pregen runs it on every rig. The browser runs the same code in a Web Worker: on a live character as soon as it is on stage, on a gallery character when someone opens the skin check.
+- **Considered:** asking Meshy for better weights (rejected: no v2 endpoint or parameter for it, and re-rolling a rig costs credits with no promise of a better one); Blender (rejected: a visitor can't do it in this app); a general re-skin with heat or geodesic weights (rejected: it would redo the parts that already bend well); doing it in the proxy (rejected: the proxy stays a dumb passthrough).
+- **Cost:** gallery rigs keep Meshy's weights as `_MESHY_*` attributes, and removed triangles in the mesh's `meshyTriangles` extra, so the app can show both, which adds 0.05 to 0.2 MB to each `rig.glb`. `character.glb` downloads carry only the repaired set. The check takes a few seconds of worker time.
+- **Live downloads:** these were always Meshy's files as served, with no transform pass in the browser (§5, KTX2). Now there is one. Saving a live character repaired rewrites three accessors of Meshy's GLB in the browser (`lib/glb/patch-skin.ts`, no library). Meshy's own file is still offered untouched.
+- **State:** `components/scene/skin-store.ts` is a second, scene-only Zustand store. The panel is DOM and the character lives in the canvas. Nothing about a run or the key goes in it.
+- **Evidence:** 1,973 overstretched edges across the gallery down to 15 at the repair's 30 samples a second. `check-gallery.mts` measures at 60 and fails above 3.5 cm or 20 edges per character. It also fails when a part strays from what holds it to the body by more than 30% of its size (parts under 20 cm count as 20 cm): an early version of the repair fixed the stretch and left a collar piece floating 12 cm off a jacket.
+- **Reversibility:** easy. Meshy's weights are in the files.
 
 ### 2026-12-31 — Meshy T3 for the mesh, in triangles
 - **Chose:** `meshy-t3` with `topology: "triangle"` at 15,000 triangles. The mesh goes from 5 to 10 credits, a character from 36 to 41, and the gate from 6 to 11.

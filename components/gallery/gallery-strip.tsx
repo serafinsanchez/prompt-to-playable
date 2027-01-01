@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { GalleryEntry, GalleryManifest } from "../../scripts/pregen/manifest";
 import { formatReceipt, galleryDownloadPlan } from "./manifest";
 
@@ -24,6 +24,8 @@ interface GalleryStripProps {
   pendingSlug: string | null;
   onSelect: (entry: GalleryEntry) => void;
   onPreload: (entry: GalleryEntry) => void;
+  /** Docked under the cards on desktop. The cards give up room for it and scroll. */
+  children?: ReactNode;
 }
 
 /** Per-stage receipt lines for the active card — mono, real numbers only. */
@@ -164,15 +166,16 @@ export function GalleryStrip({
   pendingSlug,
   onSelect,
   onPreload,
+  children,
 }: GalleryStripProps) {
   return (
     <section
       aria-label="Character gallery"
       data-testid="gallery-strip"
-      className="pointer-events-none fixed inset-x-0 top-24 px-4 md:absolute md:inset-x-auto md:right-6 md:top-24 md:bottom-auto md:w-64 md:px-0"
+      className="pointer-events-none fixed inset-x-0 top-24 px-4 md:absolute md:inset-x-auto md:right-6 md:top-24 md:bottom-8 md:flex md:w-64 md:flex-col md:gap-3 md:px-0"
     >
       <h2 className="sr-only">Character gallery</h2>
-      <div className="pointer-events-auto flex max-w-full items-start gap-3 overflow-x-auto pb-2 md:max-h-[70dvh] md:flex-col md:overflow-x-visible md:overflow-y-auto md:pb-0">
+      <div className="pointer-events-auto flex max-w-full items-start gap-3 overflow-x-auto pb-2 md:max-h-[70dvh] md:min-h-40 md:shrink-[999] md:flex-col md:overflow-x-visible md:overflow-y-auto md:pb-0">
         {status.state === "loading" && (
           <p className="font-mono text-xs uppercase tracking-caps text-muted">
             Reading the gallery manifest.
@@ -205,6 +208,7 @@ export function GalleryStrip({
             </div>
           ))}
       </div>
+      {children}
     </section>
   );
 }

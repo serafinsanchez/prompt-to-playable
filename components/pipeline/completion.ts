@@ -68,7 +68,7 @@ export interface DownloadEntry {
 export function downloadPlan(run: PipelineRun): DownloadEntry[] {
   const slug = promptSlug(run.prompt);
   const files = [
-    { label: "with five clips", shortName: "character.glb", url: run.stages.animate.modelUrl },
+    { label: "five clips, as rigged", shortName: "character.glb", url: run.stages.animate.modelUrl },
     { label: "no clips", shortName: "rig.glb", url: run.stages.rig.modelUrl },
   ];
   return files.flatMap(({ label, shortName, url }) =>

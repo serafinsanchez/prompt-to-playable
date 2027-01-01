@@ -71,6 +71,14 @@ Every request/response the demo makes is visible in the UI — the API panel nex
 - **Live runs take about three minutes.** The eight gallery characters were made on December 31, 2026. Seven took 2.6 to 3 minutes each and one waited on a slow animation task for 5.4. Yours depends on Meshy's queue.
 - **Ask Meshy T3 for triangles if you animate.** T3 makes quads by default. Our knight was made in quads, and he came back from the animation task with his metallic, roughness and normal maps gone. We put them back by hand. The seven characters made in triangles kept theirs.
 
+## Why characters stretch, and how to fix yours
+
+Auto-rigging ties each point of a mesh to the bones nearest to it. Nearest isn't always right. A shield on the back sits beside the arm, so the arm pulls on it. The inside of one thigh sits beside the other leg. In a T-pose nothing shows. In a run or a jump those points follow two bones that move apart, and the skin between them stretches.
+
+Press **Check the skin** under the gallery. It plays all five clips, measures every edge, and paints what overstretches red, with the worst case in centimeters and the clip it happens in. **Repaired** shows the same character fixed. Characters you generate are repaired when they take the stage, and **Save repaired GLB** gives you that version. It costs no credits.
+
+To avoid it in the first place, prompt for fitted clothes, empty hands and nothing on the back.
+
 Deeper docs live in [`docs/`](docs/) — [PRD](docs/PRD.md), [architecture](ARCHITECTURE.md), and the build log.
 
 ## Built with

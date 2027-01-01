@@ -30,6 +30,7 @@ import sharp from "sharp";
 
 import { disposeAnimation } from "../../lib/glb/merge";
 import { ANIMATION_CLIPS, type AnimationClip } from "../../lib/meshy/types";
+import { repairRigGlb } from "./repair-rig";
 
 /**
  * Max texture edge for gallery rigs; API v1 rigs carry 4096×4096 PNGs, v2 rigs what we ask for (2k).
@@ -169,10 +170,10 @@ export interface OptimizedCharacter {
   stats: Record<"rig" | "clips", { bytesIn: number; bytesOut: number }>;
 }
 
-/** Run the full per-character pass: one rig + five clips. */
+/** Run the full per-character pass: one rig + five clips, with the rig's skin repaired against them. */
 export async function optimizeCharacter(io: NodeIO, raw: RawGlbs): Promise<OptimizedCharacter> {
   const rawRig = raw instanceof Uint8Array ? raw : raw.rig;
-  const { glb: rig, polyCount } = await optimizeRigGlb(io, rawRig);
+  const { glb: optimized, polyCount } = await optimizeRigGlb(io, rawRig);
 
   let clips: Record<AnimationClip, Uint8Array>;
   if (raw instanceof Uint8Array) {
@@ -182,6 +183,7 @@ export async function optimizeCharacter(io: NodeIO, raw: RawGlbs): Promise<Optim
     for (const clip of ANIMATION_CLIPS) clips[clip] = await optimizeClipGlb(io, raw.clips[clip]);
   }
 
+  const { glb: rig } = await repairRigGlb(io, optimized, clips);
   const rawClips = raw instanceof Uint8Array ? [raw] : Object.values(raw.clips);
   return {
     rig,

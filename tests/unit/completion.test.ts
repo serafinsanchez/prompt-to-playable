@@ -112,7 +112,7 @@ describe("downloadPlan", () => {
   it("leads with the complete character, then the bare rig, filenames from the prompt slug", () => {
     expect(downloadPlan(succeededRun())).toEqual([
       {
-        label: "with five clips",
+        label: "five clips, as rigged",
         shortName: "character.glb",
         filename: "a-sky-knight-with-big-wings-character.glb",
         url: "https://assets.example/animate.glb",

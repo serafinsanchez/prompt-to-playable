@@ -16,6 +16,7 @@ export default defineConfig({
     "api-panel.spec.ts",
     "gallery.spec.ts",
     "completion.spec.ts",
+    "skin.spec.ts",
   ],
   use: {
     baseURL: `http://localhost:${port}`,

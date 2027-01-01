@@ -5,11 +5,12 @@ import { useMemo, useState, useTransition } from "react";
 import { GalleryStrip } from "@/components/gallery/gallery-strip";
 import type { GalleryEntry } from "@/scripts/pregen/manifest";
 import { useGallery } from "@/components/gallery/use-gallery";
-import { generatedCharacterSource } from "@/components/pipeline/completion";
+import { generatedCharacterSource, promptSlug } from "@/components/pipeline/completion";
 import { LivePipeline } from "@/components/pipeline/live-pipeline";
 import { usePipeline } from "@/components/pipeline/use-pipeline";
 import { clipUrls, type CharacterSource } from "@/components/scene/clip-binding";
 import { Playground } from "@/components/scene/playground";
+import { SkinCheck, type SkinDownload } from "@/components/scene/skin-check";
 
 const HINT_KEYS: Array<[keys: string, does: string]> = [
   ["wasd", "walk"],
@@ -23,7 +24,7 @@ function ControlHint() {
   return (
     <div
       data-testid="control-hint"
-      className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center sm:bottom-8"
+      className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center sm:bottom-8 md:max-lg:justify-start md:max-lg:pl-6"
     >
       <p className="flex flex-wrap items-baseline justify-center gap-x-4 gap-y-2 rounded-md bg-background/60 px-4 py-3 font-mono text-xs uppercase tracking-caps">
         {HINT_KEYS.map(([keys, does]) => (
@@ -51,6 +52,8 @@ function useGeneratedCharacter(gallerySource: CharacterSource | null): {
   playPending: boolean;
   play: () => void;
   release: () => void;
+  /** The file to save with repaired weights. Null for the gallery: its files already have them. */
+  download: SkinDownload | null;
 } {
   const run = usePipeline((state) => state.run);
   const [playingRunStart, setPlayingRunStart] = useState<number | null>(null);
@@ -81,6 +84,8 @@ function useGeneratedCharacter(gallerySource: CharacterSource | null): {
     playPending,
     play,
     release: () => setPlayingRunStart(null),
+    download:
+      playing && run ? { url: generated.rig, filename: `${promptSlug(run.prompt)}-repaired.glb` } : null,
   };
 }
 
@@ -138,7 +143,9 @@ export default function Home() {
         pendingSlug={gallery.pendingSlug}
         onSelect={selectGalleryEntry}
         onPreload={gallery.preload}
-      />
+      >
+        <SkinCheck download={generated.download} />
+      </GalleryStrip>
 
       {/* US-03a/US-03b: live pipeline (key entry, prompt, stage rail) */}
       <LivePipeline
